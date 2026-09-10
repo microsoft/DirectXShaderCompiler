@@ -94,6 +94,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Fixed non-deterministic debug information for static globals localized into
+  allocas, which made the embedded debug module differ between compilations of
+  byte-identical input.
 
 ### Upcoming Preview Release
 
