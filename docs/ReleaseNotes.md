@@ -54,6 +54,7 @@ line upon naming the release. Refer to previous for appropriate section names.
   assignment rather than to the output declaration.
 - SPIR-V mesh shaders correctly write outputs passed as `out` arguments, and 
   diagnose mesh outputs passed as `inout` arguments that cannot be read.
+- SPIR-V mesh shaders correctly invert only Y when writing position components with `-fvk-invert-y`.
 
 #### Bug Fixes
 
