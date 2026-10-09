@@ -76,6 +76,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- SPIR-V: Fixed invalid member extraction when casting between structs with
+  merged bitfields.
 
 ### Upcoming Preview Release
 
