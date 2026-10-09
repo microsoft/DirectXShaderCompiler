@@ -140,6 +140,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Reject root signatures with invalid shader visibility values.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- SPIR-V: Fixed invalid member extraction when casting between structs with
+  merged bitfields.
 
 ### Upcoming Preview Release
 
