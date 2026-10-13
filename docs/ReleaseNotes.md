@@ -52,6 +52,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
 - SPIR-V debug info for mesh shader output writes now points to the
   assignment rather than to the output declaration.
+- SPIR-V mesh shaders correctly write outputs passed as `out` arguments, and 
+  diagnose mesh outputs passed as `inout` arguments that cannot be read.
 
 #### Bug Fixes
 
