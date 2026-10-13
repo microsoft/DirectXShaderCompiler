@@ -45,6 +45,8 @@ The included licenses apply to the following files:
 - Partial writes, compound assignments and increments of a `RWBuffer` or
   `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
   coordinate and sample once, so side effects in them happen once.
+- SPIR-V mesh shaders correctly write outputs passed as `out` arguments, and 
+  diagnose mesh outputs passed as `inout` arguments that cannot be read.
 
 Place release notes for the upcoming release below this line and remove this
 line upon naming the release. Refer to previous for appropriate section names.
