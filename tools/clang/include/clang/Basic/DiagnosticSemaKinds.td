@@ -7575,6 +7575,14 @@ def err_hlsl_packoffset_requires_cbuffer : Error<
   "packoffset is only allowed in a constant buffer">;
 def warn_hlsl_packoffset_mix : Warning<
   "cannot mix packoffset elements with nonpackoffset elements in a cbuffer">;
+def warn_hlsl_buffer_initializer : Warning<
+  "initializer for a variable in a %select{tbuffer|cbuffer}0 will be ignored">,
+  InGroup<HLSLBufferInitializer>;
+def err_hlsl_buffer_initializer : Error<
+  "variable in a %select{tbuffer|cbuffer}0 cannot have an initializer">;
+def warn_hlsl_groupshared_initializer : Warning<
+  "initializer of 'groupshared' variable will be ignored">,
+  InGroup<HLSLGroupSharedInitializer>;
 def err_hlsl_packoffset_overlap : Error<"packoffset overlap between %0, %1">;
 def err_hlsl_register_semantics_conflicting : Error<
   "conflicting register semantics">;
@@ -7929,6 +7937,12 @@ def err_hlsl_unsupported_object_context
 def err_hlsl_unsupported_declaration_in_buffer
     : Error<"unsupported declaration %0 in %select{tbuffer|cbuffer}1 "
             "declaration">;
+def err_hlsl_mutable_field_in_constant_buffer
+    : Error<"'mutable' field %0 is not allowed in constant or texture buffer "
+            "data">;
+def err_hlsl_mutable_field_in_readonly_structured_buffer
+    : Error<"'mutable' field %0 is not allowed in read-only structured buffer "
+            "data">;
 def err_hlsl_logical_binop_scalar : Error<
    "operands for short-circuiting logical binary operator must be scalar, for non-scalar types use '%select{and|or}0'">;
 def err_hlsl_ternary_scalar : Error<

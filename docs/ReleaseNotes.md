@@ -19,6 +19,18 @@ The included licenses apply to the following files:
 
 ### Upcoming Release
 
+#### SPIR-V
+
+- Extended `SPV_EXT_descriptor_heap` lowering (`-fspv-use-descriptor-heap`) to
+  buffer-like resources (`StructuredBuffer`, `ByteAddressBuffer`,
+  `ConstantBuffer`, `TextureBuffer`, and RW variants) via
+  `SPV_KHR_untyped_pointers`. Requires `-fspv-target-env=vulkan1.3`.
+- Extended `-fspv-use-descriptor-heap` to support `RaytracingAccelerationStructure`
+  loaded from `ResourceDescriptorHeap`. Outside ray-tracing stages, list
+  `-fspv-extension=SPV_KHR_ray_query`, `SPV_KHR_ray_tracing` or
+  `SPV_NV_ray_tracing` so the resource heap stride covers acceleration structure
+  descriptors; otherwise compilation fails.
+
 Place release notes for the upcoming release below this line and remove this
 line upon naming the release. Refer to previous for appropriate section names.
 
@@ -46,11 +58,16 @@ line upon naming the release. Refer to previous for appropriate section names.
 - The `shared` and `uniform` keywords are removed in HLSL 202x, with
   compatibility warnings available for earlier language versions
   [#8482](https://github.com/microsoft/DirectXShaderCompiler/issues/8482).
+- The `interface` keyword and interface declarations are removed in HLSL 202x,
+  with compatibility warnings available for earlier language versions.
 - Added support for `auto` return types for normal functions aligning with C++14
   [#8903](https://github.com/microsoft/DirectXShaderCompiler/issues/8903).
 - HLSL 202x now supports variadic templates and template function parameter
   packs, pack expansions, and `sizeof...()`
   [#8905](https://github.com/microsoft/DirectXShaderCompiler/issues/8905).
+- HLSL 202x disallows initializers on variables in explicit and implicit
+  constant buffers and texture buffers
+  [#8483](https://github.com/microsoft/DirectXShaderCompiler/issues/8483).
 - HLSL 202x disallows putting cbuffer, tbuffer, or namespace declarations inside
   a cbuffer or tbuffer
   [#8484](https://github.com/microsoft/DirectXShaderCompiler/issues/8484).
@@ -60,16 +77,33 @@ line upon naming the release. Refer to previous for appropriate section names.
   to non-`const` methods on `const` objects, including objects in constant 
   buffers 
   [#8964](https://github.com/microsoft/DirectXShaderCompiler/issues/8964).
+- HLSL 202x supports `mutable` member variables in structs, allowing them to be
+  modified even in `const`-qualified instance methods
+  ([#8965](https://github.com/microsoft/DirectXShaderCompiler/issues/8965)).
 - Add `static_assert` matching C++11 and C++17 under HLSL 202x
   ([#8910](https://github.com/microsoft/DirectXShaderCompiler/issues/8910)).
+- Fix HLSL 202x conforming literals false-positive warning for hex literal
+  signedness
+  ([#7864](https://github.com/microsoft/DirectXShaderCompiler/issues/7864)).
 - Added `constexpr` variables and functions, including relaxed function-body
   rules, in HLSL 202x
   [#8909](https://github.com/microsoft/DirectXShaderCompiler/issues/8909).
 
 #### Bug Fixes
 
+- Fixed GVN load forwarding generating unsupported integer types when optimizing
+  native vectors
+  [#9040](https://github.com/microsoft/DirectXShaderCompiler/issues/9040).
+- Fixed shader reflection dropping leading characters from user-defined struct type names.
 - Fixed an optimizer crash when scalarizing an out-of-bounds vector access
   [#8940](https://github.com/microsoft/DirectXShaderCompiler/issues/8940).
+- Fixed members following a merged bitfield reading the wrong value when a
+  struct is flat-converted
+  [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
+- Fixed incorrect shader results caused by stale overflow and exactness flags
+  after bit-tracking dead code elimination.
+- Fixed an optimizer miscompile where selects of bitwise-not values guarded by
+  signed less-than or unsigned compares were treated as a signed minimum.
 
 ### Upcoming Preview Release
 
@@ -107,6 +141,15 @@ part of the next non-preview release.
 - Fixed internal compiler errors when a member method is called on a ray payload
   or on one of its fields with payload access qualifiers enabled
   [#6464](https://github.com/microsoft/DirectXShaderCompiler/issues/6464).
+- Fixed undefined behavior in DXC IntelliSense caused by the uninitialized
+  `ExpandTokPastingArg` preprocessor option, which made token-pasting
+  behavior indeterminate.
+- SPIR-V: Fixed user-defined types whose names match built-in types being
+  incorrectly lowered as the built-in type.
+- SPIR-V: 16-bit sampled types on `vk::SampledTexture` are rejected as required
+  by VUID-StandaloneSpirv-OpTypeImage-04656.
+- SPIR-V: Added support for multisampled UAV types fixing miscompiles in
+  previous releases.
 
 #### HLSL Language
 
