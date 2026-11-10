@@ -1018,10 +1018,13 @@ namespace {
     // Check this LValue refers to an object. If not, set the designator to be
     // invalid and emit a diagnostic.
     bool checkSubobject(EvalInfo &Info, const Expr *E, CheckSubobjectKind CSK) {
-      // Outside C++11, do not build a designator referring to a subobject of
-      // any object: we won't use such a designator for anything.
-      if (!Info.getLangOpts().CPlusPlus11)
+      // HLSL Change Begin
+      // HLSL constexpr currently supports array designators, but not the
+      // field designators used by its vector and matrix representations.
+      if (!Info.getLangOpts().AllowsConstexpr() ||
+          (Info.getLangOpts().HLSL && CSK != CSK_ArrayToPointer))
         Designator.setInvalid();
+      // HLSL Change End
       return (CSK == CSK_ArrayToPointer || checkNullPointer(Info, E, CSK)) &&
              Designator.checkSubobject(Info, E, CSK);
     }
@@ -2632,8 +2635,10 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
     // Unless we're looking at a local variable or argument in a constexpr call,
     // the variable we're reading must be const.
     if (!Frame) {
-      if (Info.getLangOpts().CPlusPlus14 &&
+      // HLSL Change Begin
+      if (Info.getLangOpts().AllowsRelaxedConstexpr() &&
           VD == Info.EvaluatingDecl.dyn_cast<const ValueDecl *>()) {
+        // HLSL Change End
         // OK, we can read and modify an object if we're in the process of
         // evaluating its initializer, because its lifetime began in this
         // evaluation.
@@ -2748,9 +2753,11 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
   //
   // FIXME: Not all local state is mutable. Allow local constant subobjects
   // to be read here (but take care with 'mutable' fields).
-  if (Frame && Info.getLangOpts().CPlusPlus14 &&
+  // HLSL Change Begin
+  if (Frame && Info.getLangOpts().AllowsRelaxedConstexpr() &&
       (Info.EvalStatus.HasSideEffects || Info.keepEvaluatingAfterFailure()))
     return CompleteObject();
+  // HLSL Change End
 
   return CompleteObject(BaseVal, BaseType);
 }
@@ -2810,7 +2817,7 @@ static bool handleAssignment(EvalInfo &Info, const Expr *E, const LValue &LVal,
   if (LVal.Designator.Invalid)
     return false;
 
-  if (!Info.getLangOpts().CPlusPlus14) {
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr()) { // HLSL Change
     Info.Diag(E);
     return false;
   }
@@ -2931,7 +2938,7 @@ static bool handleCompoundAssignment(
   if (LVal.Designator.Invalid)
     return false;
 
-  if (!Info.getLangOpts().CPlusPlus14) {
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr()) { // HLSL Change
     Info.Diag(E);
     return false;
   }
@@ -3080,7 +3087,7 @@ static bool handleIncDec(EvalInfo &Info, const Expr *E, const LValue &LVal,
   if (LVal.Designator.Invalid)
     return false;
 
-  if (!Info.getLangOpts().CPlusPlus14) {
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr()) { // HLSL Change
     Info.Diag(E);
     return false;
   }
@@ -4410,8 +4417,11 @@ public:
     return VisitUnaryPostIncDec(UO);
   }
   bool VisitUnaryPostIncDec(const UnaryOperator *UO) {
-    if (!Info.getLangOpts().CPlusPlus14 && !Info.keepEvaluatingAfterFailure())
+    // HLSL Change Begin
+    if (!Info.getLangOpts().AllowsRelaxedConstexpr() &&
+        !Info.keepEvaluatingAfterFailure())
       return Error(UO);
+    // HLSL Change End
 
     LValue LVal;
     if (!EvaluateLValue(UO->getSubExpr(), LVal, Info))
@@ -4806,9 +4816,17 @@ bool LValueExprEvaluator::VisitArraySubscriptExpr(const ArraySubscriptExpr *E) {
   if (E->getBase()->getType()->isVectorType())
     return Error(E);
 
-  if (this->getEvalInfo().Ctx.getLangOpts().HLSL) { // HLSL Change
-    return Error(E); // TODO: handle arrays
+  // HLSL Change Begin
+  if (Info.getLangOpts().HLSL) {
+    const ConstantArrayType *CAT =
+        Info.Ctx.getAsConstantArrayType(E->getBase()->getType());
+    if (!Info.getLangOpts().AllowsConstexpr() || !CAT)
+      return Error(E);
+    if (!EvaluateLValue(E->getBase()->IgnoreParenImpCasts(), Result, Info))
+      return false;
+    Result.addArray(Info, E, CAT);
   } else {
+    // HLSL Change End
     if (!EvaluatePointer(E->getBase(), Result, Info))
       return false;
   }
@@ -4844,8 +4862,11 @@ bool LValueExprEvaluator::VisitUnaryImag(const UnaryOperator *E) {
 }
 
 bool LValueExprEvaluator::VisitUnaryPreIncDec(const UnaryOperator *UO) {
-  if (!Info.getLangOpts().CPlusPlus14 && !Info.keepEvaluatingAfterFailure())
+  // HLSL Change Begin
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr() &&
+      !Info.keepEvaluatingAfterFailure())
     return Error(UO);
+  // HLSL Change End
 
   if (!this->Visit(UO->getSubExpr()))
     return false;
@@ -4857,8 +4878,11 @@ bool LValueExprEvaluator::VisitUnaryPreIncDec(const UnaryOperator *UO) {
 
 bool LValueExprEvaluator::VisitCompoundAssignOperator(
     const CompoundAssignOperator *CAO) {
-  if (!Info.getLangOpts().CPlusPlus14 && !Info.keepEvaluatingAfterFailure())
+  // HLSL Change Begin
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr() &&
+      !Info.keepEvaluatingAfterFailure())
     return Error(CAO);
+  // HLSL Change End
 
   APValue RHS;
 
@@ -4879,8 +4903,11 @@ bool LValueExprEvaluator::VisitCompoundAssignOperator(
 }
 
 bool LValueExprEvaluator::VisitBinAssign(const BinaryOperator *E) {
-  if (!Info.getLangOpts().CPlusPlus14 && !Info.keepEvaluatingAfterFailure())
+  // HLSL Change Begin
+  if (!Info.getLangOpts().AllowsRelaxedConstexpr() &&
+      !Info.keepEvaluatingAfterFailure())
     return Error(E);
+  // HLSL Change End
 
   APValue NewVal;
 
@@ -6039,10 +6066,23 @@ static bool EvaluateArray(const Expr *E, const LValue &This,
 }
 
 bool ArrayExprEvaluator::VisitInitListExpr(const InitListExpr *E) {
-  if (Info.getLangOpts().HLSL) return Error(E); // HLSL Change
+  // HLSL Change Begin
+  if (Info.getLangOpts().HLSL && !Info.getLangOpts().AllowsConstexpr())
+    return Error(E);
   const ConstantArrayType *CAT = Info.Ctx.getAsConstantArrayType(E->getType());
   if (!CAT)
     return Error(E);
+
+  if (Info.getLangOpts().HLSL) {
+    // HLSL flattened aggregate initializers need separate evaluation support.
+    if (E->getNumInits() > CAT->getSize().getZExtValue())
+      return Error(E);
+    for (unsigned I = 0; I < E->getNumInits(); ++I)
+      if (!Info.Ctx.hasSameUnqualifiedType(E->getInit(I)->getType(),
+                                           CAT->getElementType()))
+        return Error(E);
+  }
+  // HLSL Change End
 
   // C++11 [dcl.init.string]p1: A char array [...] can be initialized by [...]
   // an appropriately-typed string literal enclosed in braces.
@@ -8684,6 +8724,17 @@ static bool Evaluate(APValue &Result, EvalInfo &Info, const Expr *E) {
   // are.
   // HLSL Change Begins.
   if (Info.getLangOpts().HLSL) {
+    if (const BinaryOperator *BO = dyn_cast<BinaryOperator>(E)) {
+      if (BO->isAssignmentOp() && BO->isRValue() &&
+          Info.getLangOpts().AllowsConstexpr()) {
+        // HLSL assignment yields an rvalue, unlike C++ assignment.
+        LValue LV;
+        if (!LValueExprEvaluator(Info, LV).Visit(BO))
+          return false;
+        return handleLValueToRValueConversion(Info, E, BO->getLHS()->getType(),
+                                              LV, Result);
+      }
+    }
     if (E->isRValue() && hlsl::IsHLSLVecType(E->getType()) && EvaluateVector(E, Result, Info))
         return true;
     if (E->getStmtClass() == Stmt::InitListExprClass && !E->getType()->isScalarType())
@@ -8893,11 +8944,14 @@ bool Expr::EvaluateAsLValue(EvalResult &Result, const ASTContext &Ctx) const {
 bool Expr::EvaluateAsInitializer(APValue &Value, const ASTContext &Ctx,
                                  const VarDecl *VD,
                             SmallVectorImpl<PartialDiagnosticAt> &Notes) const {
+  // HLSL Change Begin
   // FIXME: Evaluating initializers for large array and record types can cause
-  // performance problems. Only do so in C++11 for now.
+  // performance problems. Only do so in C++11 or for HLSL constexpr variables.
   if (isRValue() && (getType()->isArrayType() || getType()->isRecordType()) &&
-      !Ctx.getLangOpts().CPlusPlus11)
+      (!Ctx.getLangOpts().AllowsConstexpr() ||
+       (Ctx.getLangOpts().HLSL && !VD->isConstexpr())))
     return false;
+  // HLSL Change End
 
   Expr::EvalStatus EStatus;
   EStatus.Diag = &Notes;
@@ -9158,12 +9212,13 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
         if (!Dcl->getType()->isIntegralOrEnumerationType())
           return ICEDiag(IK_NotICE, cast<DeclRefExpr>(E)->getLocation());
 
-        // HLSL Change: cbuffer vars with init are not really constant in this way
-        if (Ctx.getLangOpts().HLSL &&
-            Dcl->hasGlobalStorage() &&
-            Dcl->getStorageClass() != SC_Static) {
+        // HLSL Change Begin
+        // cbuffer vars with init are not really constant in this way.
+        if (Ctx.getLangOpts().HLSL && Dcl->hasGlobalStorage() &&
+            !Dcl->isStaticOrConstexpr()) {
           return ICEDiag(IK_NotICE, cast<DeclRefExpr>(E)->getLocation());
         }
+        // HLSL Change End
 
         const VarDecl *VD;
         // Look for a declaration of this variable that has an initializer, and

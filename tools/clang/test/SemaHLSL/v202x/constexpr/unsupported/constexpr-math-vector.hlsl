@@ -20,7 +20,7 @@ static_assert(length(float2(3.0f, 4.0f)) == 5.0f, "length"); // expected-error{{
 static_assert(distance(float2(1.0f, 2.0f), float2(4.0f, 6.0f)) == 5.0f, // expected-error{{static_assert expression is not an integral constant expression}}
               "distance");
 
-constexpr float3 crossed = // expected-error{{constexpr variable 'crossed' must be initialized by a constant expression}}
+constexpr float3 crossed = // expected-error@+1{{constexpr variable 'crossed' must be initialized by a constant expression}}
     cross(float3(1.0f, 0.0f, 0.0f), float3(0.0f, 1.0f, 0.0f));
 static_assert(crossed.x == 0.0f && crossed.y == 0.0f && crossed.z == 1.0f, // expected-error{{static_assert expression is not an integral constant expression}}
               "cross");
@@ -30,11 +30,11 @@ static_assert(normalized.x == 0.0f && normalized.y == 1.0f && // expected-error{
                   normalized.z == 0.0f,
               "normalize");
 
-constexpr float2 reflected = // expected-error{{constexpr variable 'reflected' must be initialized by a constant expression}}
+constexpr float2 reflected = // expected-error@+1{{constexpr variable 'reflected' must be initialized by a constant expression}}
     reflect(float2(1.0f, -1.0f), float2(0.0f, 1.0f));
 static_assert(reflected.x == 1.0f && reflected.y == 1.0f, "reflect"); // expected-error{{static_assert expression is not an integral constant expression}}
 
-constexpr float2 refracted = // expected-error{{constexpr variable 'refracted' must be initialized by a constant expression}}
+constexpr float2 refracted = // expected-error@+1{{constexpr variable 'refracted' must be initialized by a constant expression}}
     refract(float2(0.0f, -1.0f), float2(0.0f, 1.0f), 1.0f);
 static_assert(refracted.x == 0.0f && refracted.y == -1.0f, "refract"); // expected-error{{static_assert expression is not an integral constant expression}}
 

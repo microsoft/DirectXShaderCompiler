@@ -603,8 +603,7 @@ static LinkageInfo getLVForNamespaceScopeDecl(const NamedDecl *D,
     // default, but HLSL 202x 'constexpr' globals follow standard C++ rules and
     // have internal linkage.
     if (Context.getLangOpts().CPlusPlus && Var->getType().isConstQualified() &&
-        (!Context.getLangOpts().HLSL ||
-         (Var->isConstexpr() && Context.getLangOpts().HLSLAllowsConstexpr())) &&
+        (!Context.getLangOpts().HLSL || Var->isConstexpr()) &&
         !Var->getType().isVolatileQualified()) {
       // HLSL Change End
       const VarDecl *PrevVar = Var->getPreviousDecl();
@@ -2072,13 +2071,14 @@ void VarDecl::setInit(Expr *I) {
 }
 
 bool VarDecl::isUsableInConstantExpressions(ASTContext &C) const {
+  // HLSL Change Begin
   const LangOptions &Lang = C.getLangOpts();
-  (void)(Lang); // HLSL Change - this object is only accessed through static consts
 
   // HLSL Change: non-static globals are constant buffer variables that look
   // like const globals, but cannot be used in constant expressions.
-  if (Lang.HLSL && hasGlobalStorage() && getStorageClass() != SC_Static)
+  if (Lang.HLSL && hasGlobalStorage() && !isStaticOrConstexpr())
     return false;
+  // HLSL Change End
 
   if (!Lang.CPlusPlus)
     return false;
@@ -2099,11 +2099,9 @@ bool VarDecl::isUsableInConstantExpressions(ASTContext &C) const {
   if (getType()->isIntegralOrEnumerationType())
     return true;
 
-  // Additionally, in C++11, non-volatile constexpr variables can be used in
+  // Additionally, non-volatile constexpr variables can be used in
   // constant expressions.
-  // HLSL Change Begin: HLSL 202x also enables constexpr variables.
-  return (Lang.CPlusPlus11 || Lang.HLSLAllowsConstexpr()) && isConstexpr();
-  // HLSL Change End
+  return isConstexpr(); // HLSL Change: drop C++11; the parser checks hlsl.
 }
 
 /// Convert the initializer for this declaration to the elaborated EvaluatedStmt
@@ -2172,17 +2170,14 @@ APValue *VarDecl::evaluateValue(
   Eval->IsEvaluating = false;
   Eval->WasEvaluated = true;
 
-  // In C++11, we have determined whether the initializer was a constant
-  // expression as a side-effect.
-  // HLSL Change Begin: HLSL 202x also needs this side-effect computed since
-  // 'constexpr' is supported and Sema relies on Eval->IsICE being set.
-  if ((getASTContext().getLangOpts().CPlusPlus11 ||
-       getASTContext().getLangOpts().HLSLAllowsConstexpr()) &&
-      !Eval->CheckedICE) {
-    // HLSL Change End
+  // HLSL Change Begin
+  // In constexpr modes, we have determined whether the initializer was a
+  // constant expression as a side-effect.
+  if (getASTContext().getLangOpts().AllowsConstexpr() && !Eval->CheckedICE) {
     Eval->CheckedICE = true;
     Eval->IsICE = Result && Notes.empty();
   }
+  // HLSL Change End
 
   return Result ? &Eval->Evaluated : nullptr;
 }
@@ -2201,12 +2196,9 @@ bool VarDecl::checkInitIsICE() const {
   const Expr *Init = cast<Expr>(Eval->Value);
   assert(!Init->isValueDependent());
 
-  // In C++11, evaluate the initializer to check whether it's a constant
-  // expression.
-  // HLSL Change Begin: HLSL 202x supports 'constexpr' and uses the C++11 path.
-  if (getASTContext().getLangOpts().CPlusPlus11 ||
-      getASTContext().getLangOpts().HLSLAllowsConstexpr()) {
-    // HLSL Change End
+  // In constexpr modes, evaluate the initializer to check whether it's a
+  // constant expression.
+  if (getASTContext().getLangOpts().AllowsConstexpr()) { // HLSL Change
     SmallVector<PartialDiagnosticAt, 8> Notes;
     evaluateValue(Notes);
     return Eval->IsICE;

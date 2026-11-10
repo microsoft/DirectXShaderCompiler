@@ -3605,8 +3605,8 @@ void CGMSHLSLRuntime::AddConstantToCB(GlobalVariable *CV, StringRef Name,
 }
 
 void CGMSHLSLRuntime::AddConstant(VarDecl *constDecl, HLCBuffer &CB) {
-  if (constDecl->getStorageClass() == SC_Static) {
-    // For static inside cbuffer, take as global static.
+  if (constDecl->isStaticOrConstexpr()) {
+    // For static or constexpr inside cbuffer, take as global static.
     // Don't add to cbuffer.
     CGM.EmitGlobal(constDecl);
     // Add type annotation for static global types.

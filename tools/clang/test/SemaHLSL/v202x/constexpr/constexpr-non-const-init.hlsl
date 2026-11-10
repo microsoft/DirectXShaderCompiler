@@ -79,6 +79,18 @@ void use_plain_fn_local() {
 static_assert(g_runtime == 0, "runtime in static_assert"); // expected-error{{static_assert expression is not an integral constant expression}}
 static_assert(plain_fn(1) == 2, "plain fn in static_assert"); // expected-error{{static_assert expression is not an integral constant expression}}
 
+static int mutableGlobal;
+constexpr int modifyGlobal() { // expected-error {{constexpr function never produces a constant expression}}
+  mutableGlobal = 1; // expected-note {{a constant expression cannot modify an object that is visible outside that expression}}
+  return mutableGlobal;
+}
+
+constexpr int modifyConstLocal() {
+  constexpr int value = 1; // expected-note {{variable 'value' declared const here}}
+  value = 2; // expected-error {{cannot assign to variable 'value' with const-qualified type}}
+  return value;
+}
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void main() {

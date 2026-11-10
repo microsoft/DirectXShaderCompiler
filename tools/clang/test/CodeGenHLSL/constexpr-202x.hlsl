@@ -11,7 +11,8 @@ RWBuffer<int> buf;
 
 [numthreads(1,1,1)]
 void main(uint3 id : SV_DispatchThreadID) {
-  constexpr int local = square(3) + N; // 34
+  constexpr int values[2] = {square(3), N};
+  constexpr int local = values[0] + values[1]; // 34
   buf[id.x] = local;
 }
 

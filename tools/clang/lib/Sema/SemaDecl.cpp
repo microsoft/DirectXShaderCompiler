@@ -73,7 +73,7 @@ namespace {
 bool IsHLSLShaderConstant(const VarDecl *VD, bool &IsConstantBuffer) {
   if (const auto *Buffer = dyn_cast<HLSLBufferDecl>(VD->getDeclContext())) {
     IsConstantBuffer = Buffer->isCBuffer();
-    return VD->getStorageClass() != SC_Static;
+    return !VD->isStaticOrConstexpr();
   }
 
   IsConstantBuffer = true;

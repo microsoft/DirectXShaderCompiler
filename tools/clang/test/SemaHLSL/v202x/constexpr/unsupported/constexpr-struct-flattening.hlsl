@@ -1,4 +1,4 @@
-// RUN: %dxc -T lib_6_3 -HV 202x -Wno-c++14-extensions -verify %s
+// RUN: %dxc -T lib_6_3 -HV 202x -verify %s
 
 // These expressions are currently unsupported in constant evaluation but could
 // be supported in the future.

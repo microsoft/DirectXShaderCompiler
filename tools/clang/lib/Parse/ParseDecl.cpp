@@ -4023,7 +4023,7 @@ HLSLReservedKeyword:
       break;
 
     // constexpr
-    case tok::kw_constexpr:
+    case tok::kw_constexpr: // HLSL Change: No longer reserved.
       isInvalid = DS.SetConstexprSpec(Loc, PrevSpec, DiagID);
       break;
 

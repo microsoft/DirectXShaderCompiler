@@ -3290,9 +3290,8 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp) {
     FunctionDecl *FD = getCurFunctionDecl();
 
     unsigned DiagID;
-    // HLSL Change Begin: HLSL 202x supports 'constexpr'.
-    if ((getLangOpts().CPlusPlus11 || getLangOpts().HLSLAllowsConstexpr()) &&
-        FD && FD->isConstexpr()) {
+    // HLSL Change Begin
+    if (getLangOpts().AllowsConstexpr() && FD && FD->isConstexpr()) {
       // HLSL Change End
       // C++11 [stmt.return]p2
       DiagID = diag::err_constexpr_return_missing_expr;

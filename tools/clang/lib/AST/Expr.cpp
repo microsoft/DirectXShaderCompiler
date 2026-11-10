@@ -267,9 +267,10 @@ static void computeDeclRefDependence(const ASTContext &Ctx, NamedDecl *D,
   //       -  an entity with reference type and is initialized with an
   //          expression that is value-dependent [C++11]
   if (VarDecl *Var = dyn_cast<VarDecl>(D)) {
-    if ((Ctx.getLangOpts().CPlusPlus11 ?
-           Var->getType()->isLiteralType(Ctx) :
-           Var->getType()->isIntegralOrEnumerationType()) &&
+    // HLSL Change Begin
+    if (((Ctx.getLangOpts().CPlusPlus11 || Var->isConstexpr())
+             ? Var->getType()->isLiteralType(Ctx)
+             : Var->getType()->isIntegralOrEnumerationType()) &&
         (Var->getType().isConstQualified() ||
          Var->getType()->isReferenceType())) {
       if (const Expr *Init = Var->getAnyInitializer())
@@ -278,6 +279,7 @@ static void computeDeclRefDependence(const ASTContext &Ctx, NamedDecl *D,
           InstantiationDependent = true;
         }
     }
+    // HLSL Change End
 
     // (VD) - FIXME: Missing from the standard: 
     //      -  a member function or a static data member of the current 
@@ -293,7 +295,7 @@ static void computeDeclRefDependence(const ASTContext &Ctx, NamedDecl *D,
     
     return;
   }
-  
+
   // (VD) - FIXME: Missing from the standard: 
   //      -  a member function or a static data member of the current 
   //         instantiation

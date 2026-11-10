@@ -23,7 +23,7 @@ static_assert(vector_matrix.x == 14 && vector_matrix.y == 19 && // expected-erro
                   vector_matrix.z == 24,
               "vector-matrix mul");
 
-constexpr int2x2 matrix_matrix = // expected-error{{constexpr variable 'matrix_matrix' must be initialized by a constant expression}}
+constexpr int2x2 matrix_matrix = // expected-error@+1{{constexpr variable 'matrix_matrix' must be initialized by a constant expression}}
     mul(int2x3(1, 2, 3, 4, 5, 6), int3x2(7, 8, 9, 10, 11, 12));
 static_assert(matrix_matrix[0][0] == 58 && matrix_matrix[0][1] == 64 && // expected-error{{static_assert expression is not an integral constant expression}}
                   matrix_matrix[1][0] == 139 && matrix_matrix[1][1] == 154,
