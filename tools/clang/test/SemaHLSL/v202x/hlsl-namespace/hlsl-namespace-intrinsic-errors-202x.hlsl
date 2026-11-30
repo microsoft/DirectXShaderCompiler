@@ -30,3 +30,7 @@ void InvalidRayDesc() {
 void InvalidPayload(RayDesc ray) {
   hlsl::TraceRay(1, 2, 3, 4, 5, 6, ray, 8); // expected-error{{no matching function for call to 'TraceRay'}} expected-error{{User defined type intrinsic arg must be struct}}
 }
+
+void InvalidDeviceMemoryBarrier() {
+  hlsl::DeviceMemoryBarrier(1.0f); // expected-error{{no matching function for call to 'DeviceMemoryBarrier'}} expected-note{{intrinsic function does not accept 1 argument}}
+}
