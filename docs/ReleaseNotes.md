@@ -119,6 +119,11 @@ line upon naming the release. Refer to previous for appropriate section names.
   fast-math flags after merging equivalent code from both sides of a branch.
 - Reject root signatures with invalid shader visibility values.
 
+#### Other Changes
+
+- Removed the `-scopenested` and `-scopenestinfo` passes and their scope-nesting
+  helper APIs from the DXIL converter library.
+
 ### Upcoming Preview Release
 
 These changes apply to experimental preview shader models only and will not be
