@@ -126,22 +126,26 @@ def main():
     run("git", "checkout", "-B", args.update_branch, "FETCH_HEAD")
 
     bumped = [update_submodule(path, args.upstream_branch) for path in args.submodules]
-    if not any(bumped):
-        print("No new submodule updates to propose.")
-        return
-
     updates = [
         update
         for path in args.submodules
         if (update := describe_update(path, base_sha))
     ]
+    if not updates:
+        print("No submodule updates to propose.")
+        return
+
     title = "Update submodules: " + ", ".join(
         f"{update.name} to {update.new_sha[:8]}" for update in updates
     )
     body = "\n".join(update.describe() for update in updates)
 
-    run("git", "commit", "-m", title, "-m", body)
-    run("git", "push", "origin", f"HEAD:refs/heads/{args.update_branch}")
+    if any(bumped):
+        run("git", "commit", "-m", title, "-m", body)
+        run("git", "push", "origin", f"HEAD:refs/heads/{args.update_branch}")
+    else:
+        # A previous run may have pushed the branch but failed to open its PR.
+        print("No new submodule updates; ensuring the pull request exists.")
     open_or_refresh_pull_request(
         args.repo, args.base_branch, args.update_branch, title, body
     )
