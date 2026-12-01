@@ -28,9 +28,6 @@
   mean the tool failed. If the matching tools are unavailable, report the check
   as not run. Preserve repository formatting configuration and format only
   changed lines, as required by `CONTRIBUTING.md`.
-- Before creating or replacing a PR description, check `CONTRIBUTING.md` and
-  `AIToolPolicy.md` against the final body, even when using an exact supplied
-  draft or the CLI.
 
 ## Investigating compile-time regressions and miscompiles
 
