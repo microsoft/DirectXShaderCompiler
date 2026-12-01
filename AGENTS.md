@@ -30,8 +30,7 @@
   changed lines, as required by `CONTRIBUTING.md`.
 - Before creating or replacing a PR description, check `CONTRIBUTING.md` and
   `AIToolPolicy.md` against the final body, even when using an exact supplied
-  draft or the CLI. Check tool-use disclosure explicitly; do not assume commit
-  co-author trailers supply a requested PR-description attribution.
+  draft or the CLI.
 
 ## Investigating compile-time regressions and miscompiles
 
