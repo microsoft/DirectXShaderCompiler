@@ -4915,9 +4915,9 @@ SpirvInstruction *SpirvEmitter::processTextureGatherRGBACmpRGBA(
     // The offset arg is not optional.
     handleOffsetInMethodCall(expr, offsetStartIndex, &constOffset, &varOffset);
   } else if (numOffsetArgs == 4) {
-    // ConstOffsets are relative to the texel of lane w, so add each lane's
-    // position in the 2x2 footprint to its HLSL offset.
-    const uint64_t laneOffsets[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    // ConstOffsets are relative to the texel of element w, so add each
+    // element's position in the 2x2 footprint to its HLSL offset.
+    const uint64_t elementOffsets[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     SpirvConstant *offsets[4] = {};
     for (uint32_t i = 0; i < 4; ++i) {
       const Expr *offsetExpr = expr->getArg(offsetStartIndex + i);
@@ -4927,7 +4927,7 @@ SpirvInstruction *SpirvEmitter::processTextureGatherRGBACmpRGBA(
         break;
       for (uint32_t j = 0; j < 2; ++j) {
         llvm::APInt &component = evalResult.Val.getVectorElt(j).getInt();
-        component += llvm::APInt(component.getBitWidth(), laneOffsets[i][j]);
+        component += llvm::APInt(component.getBitWidth(), elementOffsets[i][j]);
       }
       offsets[i] = constEvaluator.translateAPValue(
           evalResult.Val, offsetExpr->getType(), isSpecConstantMode);

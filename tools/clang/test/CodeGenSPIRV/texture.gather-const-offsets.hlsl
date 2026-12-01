@@ -1,8 +1,8 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl %s -spirv | FileCheck %s
 
 // Four constant offsets should select the texels DXIL selects: ConstOffsets
-// entry i is HLSL offset i plus lane i's position in the 2x2 footprint,
-// (0,1), (1,1), (1,0) and (0,0) for lanes x, y, z and w.
+// entry i is HLSL offset i plus element i's position in the 2x2 footprint,
+// (0,1), (1,1), (1,0) and (0,0) for elements x, y, z and w.
 
 SamplerState gSampler;
 SamplerComparisonState gCmpSampler;
