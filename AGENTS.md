@@ -12,10 +12,11 @@
 
 ## Validation before handoff
 
-- Revisit applicable checks whenever the scope changes. A dependency-only
-  validation plan is no longer sufficient after adding source code or tests.
-- Before reporting C/C++ changes ready, check the full PR diff, not just the
-  latest commit or working-tree edits. Use LLVM's `git-clang-format` and
+- Reassess required validation whenever the change's scope or risk changes.
+  Before handoff, check the final full PR diff against all applicable
+  repository-required checks; a check of an earlier or narrower diff is not
+  sufficient.
+- For C/C++ changes, check the full PR diff with LLVM's `git-clang-format` and
   `clang-format` from the version selected by the `clangformat` input in
   `.github/workflows/clang-format-checker.yml`, rather than the legacy script
   in this repository. Verify `clang-format --version` matches that input.
