@@ -88,12 +88,17 @@ def describe_update(path, base_sha):
     )
 
 
-def open_or_refresh_pull_request(repo, base_branch, update_branch, title, body):
+def find_open_pull_request(repo, update_branch):
     owner = repo.split("/")[0]
     open_prs = gh_api(f"repos/{repo}/pulls?state=open&head={owner}:{update_branch}")
+    return open_prs[0]["number"] if open_prs else None
+
+
+def open_or_refresh_pull_request(repo, base_branch, update_branch, title, body):
+    pr_number = find_open_pull_request(repo, update_branch)
     pr_fields = ["--repo", repo, "--title", title, "--body", body]
-    if open_prs:
-        print(run("gh", "pr", "edit", str(open_prs[0]["number"]), *pr_fields))
+    if pr_number is not None:
+        print(run("gh", "pr", "edit", str(pr_number), *pr_fields))
     else:
         branches = ["--base", base_branch, "--head", update_branch]
         print(run("gh", "pr", "create", *branches, *pr_fields))
@@ -121,9 +126,18 @@ def main():
     args = parse_args()
     run("git", "fetch", "origin", args.base_branch)
     base_sha = run("git", "rev-parse", "FETCH_HEAD")
-    if run("git", "ls-remote", "origin", f"refs/heads/{args.update_branch}"):
+    update_ref = f"refs/heads/{args.update_branch}"
+    remote_branch = run("git", "ls-remote", "origin", update_ref).split()
+    remote_branch_sha = remote_branch[0] if remote_branch else None
+    # Keep adding to the branch while its PR is open. Otherwise any existing
+    # branch is left over from a closed or merged PR and is based on an old
+    # main, so start again from the current main.
+    has_open_pr = find_open_pull_request(args.repo, args.update_branch) is not None
+    if has_open_pr and remote_branch_sha:
         run("git", "fetch", "--depth=1", "origin", args.update_branch)
-    run("git", "checkout", "-B", args.update_branch, "FETCH_HEAD")
+        run("git", "checkout", "-B", args.update_branch, "FETCH_HEAD")
+    else:
+        run("git", "checkout", "-B", args.update_branch, base_sha)
 
     bumped = [update_submodule(path, args.upstream_branch) for path in args.submodules]
     updates = [
@@ -142,10 +156,15 @@ def main():
 
     if any(bumped):
         run("git", "commit", "-m", title, "-m", body)
-        run("git", "push", "origin", f"HEAD:refs/heads/{args.update_branch}")
+        push = ["git", "push", "origin", f"HEAD:{update_ref}"]
+        if remote_branch_sha and not has_open_pr:
+            push.append(f"--force-with-lease={update_ref}:{remote_branch_sha}")
+        run(*push)
     else:
-        # A previous run may have pushed the branch but failed to open its PR.
-        print("No new submodule updates; ensuring the pull request exists.")
+        # Only reachable with an open PR: otherwise the branch starts from main,
+        # so any update must have been bumped above.
+        assert has_open_pr
+        print("No new submodule updates; refreshing the pull request.")
     open_or_refresh_pull_request(
         args.repo, args.base_branch, args.update_branch, title, body
     )
