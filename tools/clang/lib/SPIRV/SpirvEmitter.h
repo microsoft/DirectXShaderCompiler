@@ -453,7 +453,7 @@ private:
   /// Reads the given buffer or texture element.
   SpirvInstruction *
   readBufferTextureElement(const BufferTextureElement &element,
-                           SourceLocation loc);
+                           SourceLocation loc, SourceRange range);
 
   /// Writes value to the given RWBuffer/RWTexture element.
   void writeRWBufferRWTextureElement(const BufferTextureElement &element,

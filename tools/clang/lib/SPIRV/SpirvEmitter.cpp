@@ -7296,8 +7296,9 @@ SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
                                     SourceRange rangeOverride) {
   // Handle Buffer/RWBuffer/Texture/RWTexture indexing, including .mips[][] and
   // .sample[][].
-  if (auto element = evaluateBufferTextureElement(expr, /*range*/ {}))
-    return readBufferTextureElement(*element, expr->getExprLoc());
+  if (auto element = evaluateBufferTextureElement(expr, rangeOverride))
+    return readBufferTextureElement(*element, expr->getExprLoc(),
+                                    rangeOverride);
 
   SourceRange range =
       (rangeOverride != SourceRange()) ? rangeOverride : expr->getSourceRange();
@@ -9381,17 +9382,17 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
 llvm::Optional<SpirvEmitter::BufferTextureElement>
 SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
                                            SourceRange range) {
-  const auto *indexExpr = dyn_cast_or_null<CXXOperatorCallExpr>(expr);
-  auto reused = reusedElements.find(indexExpr);
+  const auto *accessExpr = dyn_cast_or_null<CXXOperatorCallExpr>(expr);
+  auto reused = reusedElements.find(accessExpr);
   if (reused != reusedElements.end() && reused->second)
     return reused->second;
 
   const Expr *object = nullptr;
   const Expr *locationExpr = nullptr;
   const Expr *lodExpr = nullptr;
-  if (!isTextureMipsSampleIndexing(indexExpr, &object, &locationExpr,
+  if (!isTextureMipsSampleIndexing(accessExpr, &object, &locationExpr,
                                    &lodExpr) &&
-      !isBufferTextureIndexing(indexExpr, &object, &locationExpr))
+      !isBufferTextureIndexing(accessExpr, &object, &locationExpr))
     return llvm::None;
 
   // Plain indexing of a texture reads mip level 0 or sample 0.
@@ -9399,6 +9400,8 @@ SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
   SpirvInstruction *lod = nullptr;
   if (lodExpr)
     lod = doExpr(lodExpr, range);
+  // isTexture() is false for RWTexture2DMS, which is a UAV. Multisampled
+  // image accesses need a sample index, so check isTextureMS() too.
   else if (isTexture(type) || isSampledTexture(type) || isTextureMS(type))
     lod =
         spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 0));
@@ -9406,7 +9409,7 @@ SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
   const BufferTextureElement element{
       object, doExpr(object->IgnoreParenLValueCasts(), range), location, lod};
   // The evaluation above can add other targets and invalidate the iterator.
-  reused = reusedElements.find(indexExpr);
+  reused = reusedElements.find(accessExpr);
   if (reused != reusedElements.end())
     reused->second = element;
   return element;
@@ -9448,18 +9451,18 @@ bool SpirvEmitter::tryToUpdateRWBufferRWTextureElement(
     return false;
 
   const auto loc = expr->getExprLoc();
-  auto *oldValue = readBufferTextureElement(*element, loc);
+  auto *oldValue = readBufferTextureElement(*element, loc, /*range*/ {});
   writeRWBufferRWTextureElement(*element, update(oldValue), loc, range);
   return true;
 }
 
 SpirvInstruction *
 SpirvEmitter::readBufferTextureElement(const BufferTextureElement &element,
-                                       SourceLocation loc) {
+                                       SourceLocation loc, SourceRange range) {
   return processBufferTextureLoad(element.object, element.location,
                                   /*constOffset*/ nullptr, element.lod,
-                                  /*residencyCode*/ nullptr, loc,
-                                  /*range*/ {}, element.objectInfo);
+                                  /*residencyCode*/ nullptr, loc, range,
+                                  element.objectInfo);
 }
 
 SpirvInstruction *SpirvEmitter::tryToAssignToRWBufferRWTexture(
