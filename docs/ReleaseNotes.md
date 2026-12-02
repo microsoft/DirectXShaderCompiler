@@ -130,6 +130,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed incorrect shader results caused by stale overflow, exactness, and
   fast-math flags after merging equivalent code from both sides of a branch.
 - Reject root signatures with invalid shader visibility values.
+- Fixed `-Zi` debug info for static globals used in inlined functions pointing
+  at the wrong subprogram, which the LLVM verifier rejects
+  [#8592](https://github.com/microsoft/DirectXShaderCompiler/issues/8592).
 
 ### Upcoming Preview Release
 
