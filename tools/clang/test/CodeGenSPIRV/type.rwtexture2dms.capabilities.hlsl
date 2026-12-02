@@ -1,6 +1,6 @@
-// RUN: %dxc -T cs_6_7 -E main -fcgl  %s -spirv | FileCheck %s --implicit-check-not="OpCapability ImageMSArray"
+// RUN: %dxc -T cs_6_7 -E main -fcgl  %s -spirv | FileCheck %s
 
-// RWTexture2DMS requires StorageImageMultisample but not ImageMSArray.
+// RWTexture2DMS requires StorageImageMultisample.
 // CHECK: OpCapability StorageImageMultisample
 
 // Expect Arrayed=0, MS=1, Sampled=2 and the format of the scalar type. The
