@@ -70,9 +70,7 @@
 #define DXC_E_IR_VERIFICATION_FAILED                                           \
   DXC_MAKE_HRESULT(DXC_SEVERITY_ERROR, FACILITY_DXC, (0x0009))
 
-// 0x80AA000A - Scope-nested control flow recovery failed.
-#define DXC_E_SCOPE_NESTED_FAILED                                              \
-  DXC_MAKE_HRESULT(DXC_SEVERITY_ERROR, FACILITY_DXC, (0x000A))
+// 0x80AA000A - Reserved.
 
 // 0x80AA000B - Operation is not supported.
 #define DXC_E_NOT_SUPPORTED                                                    \

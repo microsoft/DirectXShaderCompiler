@@ -59,7 +59,6 @@ public:
   TEST_METHOD(BatchDxbc2dxilAsm);
   TEST_METHOD(BatchDxilCleanup);
   TEST_METHOD(BatchNormalizeDxil);
-  TEST_METHOD(BatchScopeNestIterator);
   TEST_METHOD(RegressionTests);
 
   BEGIN_TEST_METHOD(ManualFileCheckTest)
@@ -242,10 +241,6 @@ TEST_F(DxilConvTest, BatchDxilCleanup) {
 
 TEST_F(DxilConvTest, BatchNormalizeDxil) {
   DxilConvTestCheckBatchDir(L"normalize_dxil", ".ll");
-}
-
-TEST_F(DxilConvTest, BatchScopeNestIterator) {
-  DxilConvTestCheckBatchDir(L"scope_nest_iterator", ".ll");
 }
 
 TEST_F(DxilConvTest, RegressionTests) {
