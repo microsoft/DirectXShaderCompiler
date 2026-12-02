@@ -81,4 +81,3 @@ Notes:
 - Write the content in the user's voice, as them. The trailer records that assistance was used; it does not turn the content into a report about the agent.
 - When editing existing content that does not have the trailer, add it.
 - For the other content listed above, if the user explicitly asks for no attribution on a specific item, follow that.
-
