@@ -6,6 +6,7 @@
 ; every instance must get its own dbg.value for the store, instead of the
 ; second one being treated as a duplicate of the first.
 
+; CHECK-NOT: call void @llvm.dbg.value(
 ; CHECK: call void @llvm.dbg.value(metadata i32 %x, i64 0, metadata ![[var:[0-9]+]], metadata !{{[0-9]+}}), !dbg ![[loc0:[0-9]+]]
 ; CHECK-NEXT: call void @llvm.dbg.value(metadata i32 %x, i64 0, metadata ![[var]], metadata !{{[0-9]+}}), !dbg ![[loc1:[0-9]+]]
 ; CHECK-NOT: call void @llvm.dbg.value(
