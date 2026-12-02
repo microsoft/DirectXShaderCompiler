@@ -10,6 +10,26 @@
   squash-merged with the description as the commit message, so trailers that
   appear only on branch commits are lost.
 
+## Validation before handoff
+
+- Reassess required validation whenever the change's scope or risk changes.
+  Before handoff, check the final full PR diff against all applicable
+  repository-required checks; a check of an earlier or narrower diff is not
+  sufficient.
+- For C/C++ changes, check the full PR diff with LLVM's `git-clang-format` and
+  `clang-format` from the version selected by the `clangformat` input in
+  `.github/workflows/clang-format-checker.yml`, rather than the legacy script
+  in this repository. Verify `clang-format --version` matches that input.
+  Compute `<merge-base>` with `git merge-base <pr-base-ref> HEAD`, then run
+  `git-clang-format --verbose --diff <merge-base> HEAD` with all changes
+  committed. While edits are uncommitted, stage new files and omit the final
+  `HEAD` to include working-tree changes; rerun the committed form afterward.
+- Require no formatting diff and exit status 0 before calling formatting
+  passed: status 1 means formatting changes are needed, and higher statuses
+  mean the tool failed. If the matching tools are unavailable, report the check
+  as not run. Preserve repository formatting configuration and format only
+  changed lines, as required by `CONTRIBUTING.md`.
+
 ## Investigating compile-time regressions and miscompiles
 
 - Start from evidence. Identify the exact pass, hot function, and triggering
