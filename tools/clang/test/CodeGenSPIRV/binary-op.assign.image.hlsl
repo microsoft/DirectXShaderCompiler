@@ -126,4 +126,19 @@ void main() {
 // CHECK-NEXT: [[buf_10:%[0-9]+]] = OpLoad %type_buffer_image %MyRWBuffer
 // CHECK-NEXT:                OpImageWrite [[buf_10]] [[idx_1]] [[sum_1]]
     (MyRWBuffer[index++]).x += 3;
+
+    // The same holds with parentheses around a vector element.
+// CHECK:      [[idx_2:%[0-9]+]] = OpLoad %uint %index
+// CHECK-NEXT: [[idxn_2:%[0-9]+]] = OpIAdd %uint [[idx_2]] %uint_1
+// CHECK-NEXT: OpStore %index [[idxn_2]]
+// CHECK-NEXT: [[buf_11:%[0-9]+]] = OpLoad %type_buffer_image_0 %MyRWBuffer4
+// CHECK-NEXT: [[old_8:%[0-9]+]] = OpImageRead %v4uint [[buf_11]] [[idx_2]] None
+// CHECK-NEXT: [[elem_2:%[0-9]+]] = OpCompositeExtract %uint [[old_8]] 0
+// CHECK-NEXT: [[sum_2:%[0-9]+]] = OpIAdd %uint [[elem_2]] %uint_4
+// CHECK-NEXT: [[buf_12:%[0-9]+]] = OpLoad %type_buffer_image_0 %MyRWBuffer4
+// CHECK-NEXT: [[old_9:%[0-9]+]] = OpImageRead %v4uint [[buf_12]] [[idx_2]] None
+// CHECK-NEXT: [[vec:%[0-9]+]] = OpCompositeInsert %v4uint [[sum_2]] [[old_9]] 0
+// CHECK-NEXT: [[buf_13:%[0-9]+]] = OpLoad %type_buffer_image_0 %MyRWBuffer4
+// CHECK-NEXT:                OpImageWrite [[buf_13]] [[idx_2]] [[vec]]
+    (MyRWBuffer4[index++]).x += 4;
 }
