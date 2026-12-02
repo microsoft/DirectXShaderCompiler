@@ -39,6 +39,12 @@ The included licenses apply to the following files:
   `-fspv-use-descriptor-heap` and are rejected otherwise.
 - `SV_CullPrimitive` as a pixel shader input is now replaced with 0, matching
   DXIL, instead of producing invalid SPIR-V.
+- Fixed invalid SPIR-V for single-component writes through
+  `<obj>.sample[idx][coord]` on `RWTexture2DMS` and `RWTexture2DMSArray`
+  [#5244](https://github.com/microsoft/DirectXShaderCompiler/issues/5244).
+- Partial writes, compound assignments and increments of a `RWBuffer` or
+  `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
+  coordinate and sample once, so side effects in them happen once.
 
 Place release notes for the upcoming release below this line and remove this
 line upon naming the release. Refer to previous for appropriate section names.
