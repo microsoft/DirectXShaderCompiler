@@ -50,3 +50,34 @@ Only post the meme when tests are entirely absent. Do not post it when:
 - The PR explains why tests are infeasible or points to tests in a related PR.
 
 Post the meme at most once per PR.
+
+## Attribution for content posted on a user's behalf
+
+This section applies to any AI agent acting through a user's GitHub account, whatever the vendor or product — for example the Copilot CLI, the Copilot app, or the Copilot cloud agent. It does not apply to bots that post under their own identity, such as `copilot-pull-request-reviewer[bot]`, which are already attributed by their username.
+
+Never publish AI-authored content under a user's name without saying that it was AI-assisted. Readers cannot tell the difference, and leaving them to assume a human wrote it misrepresents authorship.
+
+For pull request descriptions, follow the attribution guidance in
+[AGENTS.md](../AGENTS.md#contributing) instead of adding a second attribution
+line. When editing an existing description without attribution, add it.
+
+For the other content below, add the following as the last line of the body,
+naming the agent that actually produced the content:
+
+```
+_Assisted by <agent>._
+```
+
+For example, `_Assisted by GitHub Copilot._`. Name the agent you are, not a generic label and not another vendor's product. If you do not have a specific product name to use, write `_Assisted by an AI agent._` rather than guessing or naming something else.
+
+Apply this to:
+- Issue bodies
+- Review comments and replies in review threads
+- Pull request and issue comments
+- Discussion posts
+
+Notes:
+- Git commit messages are covered by the attribution guidance in `AIToolPolicy.md`, so no additional line is needed there.
+- Write the content in the user's voice, as them. The trailer records that assistance was used; it does not turn the content into a report about the agent.
+- When editing existing content that does not have the trailer, add it.
+- For the other content listed above, if the user explicitly asks for no attribution on a specific item, follow that.
