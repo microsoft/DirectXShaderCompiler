@@ -13,11 +13,19 @@ The included licenses apply to the following files:
 | License file | Applies to |
 |---|---|
 |LICENSE-MIT.txt    |d3d12shader.h|
+|include/dxc/LICENSE-DirectX-Headers.txt|basetsd.h, rpcndr.h, rpc.h, unknwn.h, unknwnbase.h, wsl/winadapter.h (non-Windows)|
 |LICENSE-LLVM.txt   |all other files|
 
 ## Changelog
 
 ### Upcoming Release
+
+#### Breaking Changes
+
+- On non-Windows platforms, DXC's Windows API types (`BOOL`, `LONG`, and
+  `ULONG`) are now 32 bits to match DirectX-Headers, which breaks binary
+  compatibility with older DXC releases and requires applications to rebuild
+  with matching DXC headers and libraries and update any FFI declarations.
 
 #### SPIR-V
 
@@ -85,6 +93,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fix HLSL 202x conforming literals false-positive warning for hex literal
   signedness
   ([#7864](https://github.com/microsoft/DirectXShaderCompiler/issues/7864)).
+- Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
+  ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
 
 #### SPIR-V
 
@@ -111,6 +121,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed members following a merged bitfield reading the wrong value when a
   struct is flat-converted
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
+- Fixed the texels that SPIR-V `Gather` methods select when given four constant
+  offsets [#9031](https://github.com/microsoft/DirectXShaderCompiler/issues/9031).
 - Fixed incorrect shader results caused by stale overflow and exactness flags
   after bit-tracking dead code elimination.
 - Fixed an optimizer miscompile where selects of bitwise-not values guarded by
