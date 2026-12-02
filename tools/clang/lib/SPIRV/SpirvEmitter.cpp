@@ -9418,9 +9418,15 @@ SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
 const CXXOperatorCallExpr *
 SpirvEmitter::getWrittenElementAccess(const Expr *expr) {
   expr = expr->IgnoreParenNoopCasts(astContext);
-  if (const auto *vecElemExpr = dyn_cast<HLSLVectorElementExpr>(expr)) {
+  while (const auto *vecElemExpr = dyn_cast<HLSLVectorElementExpr>(expr)) {
     hlsl::VectorMemberAccessPositions accessor;
     condenseVectorElementExpr(vecElemExpr, &expr, &accessor);
+    // For a scalar element, like RWBuffer<float> buf, buf[i].x swizzles a
+    // one-element vector made from buf[i], and each further .x adds another
+    // conversion. Look through all of them to reach buf[i].
+    if (const auto *splat = dyn_cast<CastExpr>(expr))
+      if (splat->getCastKind() == CastKind::CK_HLSLVectorSplat)
+        expr = splat->getSubExpr();
   }
   return dyn_cast<CXXOperatorCallExpr>(expr);
 }

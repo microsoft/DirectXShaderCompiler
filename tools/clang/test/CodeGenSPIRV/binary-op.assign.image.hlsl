@@ -88,4 +88,30 @@ void main() {
 // CHECK-NEXT: [[img2:%[0-9]+]] = OpLoad {{%[_a-zA-Z0-9]+}} [[ptr]]
 // CHECK-NEXT:                OpImageWrite [[img2]] [[coord]] [[new_2]]
     MyRWTextures[resourceIndex++][uint2(coordX++, 2)].yx = float2(4, 5);
+
+    // The index should be incremented once. Both the read and the write should
+    // use its value from before the increment.
+    uint index = 5;
+// CHECK:      [[idx:%[0-9]+]] = OpLoad %uint %index
+// CHECK-NEXT: [[idxn:%[0-9]+]] = OpIAdd %uint [[idx]] %uint_1
+// CHECK-NEXT: OpStore %index [[idxn]]
+// CHECK-NEXT: [[buf_5:%[0-9]+]] = OpLoad %type_buffer_image %MyRWBuffer
+// CHECK-NEXT: [[old_5:%[0-9]+]] = OpImageRead %v4uint [[buf_5]] [[idx]] None
+// CHECK-NEXT: [[elem:%[0-9]+]] = OpCompositeExtract %uint [[old_5]] 0
+// CHECK-NEXT: [[sum:%[0-9]+]] = OpIAdd %uint [[elem]] %uint_1
+// CHECK-NEXT: [[buf_6:%[0-9]+]] = OpLoad %type_buffer_image %MyRWBuffer
+// CHECK-NEXT:                OpImageWrite [[buf_6]] [[idx]] [[sum]]
+    MyRWBuffer[index++].x += 1;
+
+    // The same holds for a repeated .x.
+// CHECK:      [[idx_0:%[0-9]+]] = OpLoad %uint %index
+// CHECK-NEXT: [[idxn_0:%[0-9]+]] = OpIAdd %uint [[idx_0]] %uint_1
+// CHECK-NEXT: OpStore %index [[idxn_0]]
+// CHECK-NEXT: [[buf_7:%[0-9]+]] = OpLoad %type_buffer_image %MyRWBuffer
+// CHECK-NEXT: [[old_6:%[0-9]+]] = OpImageRead %v4uint [[buf_7]] [[idx_0]] None
+// CHECK-NEXT: [[elem_0:%[0-9]+]] = OpCompositeExtract %uint [[old_6]] 0
+// CHECK-NEXT: [[sum_0:%[0-9]+]] = OpIAdd %uint [[elem_0]] %uint_2
+// CHECK-NEXT: [[buf_8:%[0-9]+]] = OpLoad %type_buffer_image %MyRWBuffer
+// CHECK-NEXT:                OpImageWrite [[buf_8]] [[idx_0]] [[sum_0]]
+    MyRWBuffer[index++].x.x += 2;
 }
