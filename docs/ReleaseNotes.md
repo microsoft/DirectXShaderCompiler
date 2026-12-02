@@ -130,14 +130,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed incorrect shader results caused by stale overflow, exactness, and
   fast-math flags after merging equivalent code from both sides of a branch.
 - Reject root signatures with invalid shader visibility values.
-
-#### Other Changes
-
-- Added `-reject-resource-handle-merges`, which fails compilation if the final
-  DXIL contains a `phi` or `select` of `%dx.types.Handle`. This is a workaround
-  for drivers that cannot compile such merges. The check also runs when linking
-  libraries and with `-Vd`. `lib_6_x` output is not checked because it is only
-  an input to offline linking; the check applies to the linked result instead.
+- Validation now rejects a `phi` or `select` of resource handles that is used
+  as the handle operand of `dx.op.annotateHandle`, `dx.op.annotateNodeHandle`
+  or `dx.op.annotateNodeRecordHandle`.
 
 ### Upcoming Preview Release
 

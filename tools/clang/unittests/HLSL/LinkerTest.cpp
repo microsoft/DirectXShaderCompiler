@@ -62,7 +62,6 @@ public:
   TEST_METHOD(RunLinkFailProfileMismatch)
   TEST_METHOD(RunLinkFailEntryNoProps)
   TEST_METHOD(RunLinkFailSelectRes)
-  TEST_METHOD(RunLinkRejectHandleMerge)
   TEST_METHOD(RunLinkToLibWithUnresolvedFunctions)
   TEST_METHOD(RunLinkToLibWithUnresolvedFunctionsExports)
   TEST_METHOD(RunLinkToLibWithExportNamesSwapped)
@@ -671,86 +670,6 @@ TEST_F(LinkerTest, RunLinkToLibExportShadersOnly) {
   RegisterDxcModule(libName2, pLib, pLinker);
   Link(L"", L"lib_6_3", pLinker, {libName, libName2}, {"@main"},
        {"@\"\\01?mat_test"}, {L"-export-shaders-only"});
-}
-
-TEST_F(LinkerTest, RunLinkRejectHandleMerge) {
-  if (m_ver.SkipDxilVersion(1, 6))
-    return;
-  CComPtr<IDxcLinker> linker;
-  CreateLinker(&linker);
-
-  // Links with -reject-resource-handle-merges and verifies that the link fails
-  // without an object, and that the note shows the handle merge, e.g. "= phi ".
-  auto verifyRejected = [&](LPCWSTR entry, LPCWSTR target, LPCWSTR libName,
-                            std::vector<LPCWSTR> args, const char *opcode) {
-    args.push_back(L"-reject-resource-handle-merges");
-    CComPtr<IDxcOperationResult> operation;
-    VERIFY_SUCCEEDED(linker->Link(entry, target, &libName, 1, args.data(),
-                                  args.size(), &operation));
-    HRESULT status;
-    VERIFY_SUCCEEDED(operation->GetStatus(&status));
-    VERIFY_FAILED(status);
-    CComPtr<IDxcResult> result;
-    VERIFY_SUCCEEDED(operation.QueryInterface(&result));
-    VERIFY_IS_FALSE(result->HasOutput(DXC_OUT_OBJECT));
-    CComPtr<IDxcBlob> object;
-    VERIFY_SUCCEEDED(result->GetResult(&object));
-    VERIFY_IS_NULL(object.p);
-    CComPtr<IDxcBlobEncoding> errors;
-    VERIFY_SUCCEEDED(result->GetErrorBuffer(&errors));
-    std::string diagnostics = BlobToUtf8(errors);
-    VERIFY_ARE_NOT_EQUAL(std::string::npos,
-                         diagnostics.find("merges resource handles with a "
-                                          "phi/select, which is rejected"));
-    size_t note = diagnostics.find("note: at '");
-    VERIFY_ARE_NOT_EQUAL(std::string::npos, note);
-    std::string noteLine =
-        diagnostics.substr(note, diagnostics.find('\n', note) - note);
-    VERIFY_ARE_NOT_EQUAL(std::string::npos, noteLine.find(opcode));
-    VERIFY_ARE_NOT_EQUAL(std::string::npos, noteLine.find("%dx.types.Handle"));
-  };
-
-  CComPtr<IDxcBlob> phiLibrary;
-  CompileLib(L"..\\HLSLFileCheck\\hlsl\\reject_resource_handle_merges_cs.hlsl",
-             &phiLibrary);
-  LPCWSTR phiName = L"phi";
-  RegisterDxcModule(phiName, phiLibrary, linker);
-
-  // lib_6_x is only an input to offline linking, so it is not checked.
-  Link(L"", L"lib_6_x", linker, {phiName}, {"phi %dx.types.Handle"}, {},
-       {L"-reject-resource-handle-merges"});
-
-  for (bool disableValidation : {false, true}) {
-    std::vector<LPCWSTR> args;
-    if (disableValidation)
-      args.push_back(L"-Vd");
-    // Verify that linking preserves a handle merge without the policy.
-    Link(L"main", L"cs_6_6", linker, {phiName}, {"phi %dx.types.Handle"}, {},
-         args);
-    verifyRejected(L"main", L"cs_6_6", phiName, args, "= phi ");
-  }
-
-  // HLSL lowering turns handle selects into index selects for final targets,
-  // but linking this lib_6_x select to lib_6_3 keeps it. Validation already
-  // fails this link, so use -Vd to exercise only the policy.
-  CComPtr<IDxcBlob> selectLibrary;
-  CompileLib(
-      L"..\\HLSLFileCheck\\shader_targets\\library\\lib_select_res_x2.hlsl",
-      &selectLibrary, {L"-auto-binding-space", L"11"});
-  LPCWSTR selectName = L"select";
-  RegisterDxcModule(selectName, selectLibrary, linker);
-  Link(L"", L"lib_6_3", linker, {selectName}, {"select i1", "%dx.types.Handle"},
-       {}, {L"-Vd"});
-  verifyRejected(L"", L"lib_6_3", selectName, {L"-Vd"}, "= select i1 ");
-
-  CComPtr<IDxcBlob> cleanLibrary;
-  CompileLib(
-      L"..\\HLSLFileCheck\\hlsl\\reject_resource_handle_merges_numeric.hlsl",
-      &cleanLibrary);
-  LPCWSTR cleanName = L"clean";
-  RegisterDxcModule(cleanName, cleanLibrary, linker);
-  Link(L"", L"lib_6_3", linker, {cleanName}, {}, {},
-       {L"-reject-resource-handle-merges"});
 }
 
 TEST_F(LinkerTest, RunLinkFailSelectRes) {

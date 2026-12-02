@@ -593,7 +593,14 @@ void ValidateHandleArgs(CallInst *CI, DXIL::OpCode Opcode,
 
   case DXIL::OpCode::AnnotateHandle:
   case DXIL::OpCode::AnnotateNodeHandle:
-  case DXIL::OpCode::AnnotateNodeRecordHandle:
+  case DXIL::OpCode::AnnotateNodeRecordHandle: {
+    // The handle being annotated must come directly from the operation that
+    // created it, not from a phi or select that merges handles.
+    Value *Handle = CI->getArgOperand(1);
+    if (isa<PHINode>(Handle) || isa<SelectInst>(Handle))
+      ValCtx.EmitInstrError(CI, ValidationRule::InstrHandleNotFromCreateHandle);
+    break;
+  }
   case DXIL::OpCode::CreateHandleForLib:
     // TODO: add custom validation for these intrinsics
     break;
