@@ -378,8 +378,7 @@ void CGDebugInfo::CreateCompileUnit() {
 }
 
 llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
-  // HLSL Change - initialize so an unhandled builtin can't emit garbage.
-  llvm::dwarf::TypeKind Encoding = static_cast<llvm::dwarf::TypeKind>(0);
+  llvm::dwarf::TypeKind Encoding;
   StringRef BTName;
   switch (BT->getKind()) {
 #define BUILTIN_TYPE(Id, SingletonId)
@@ -529,9 +528,10 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
   case BuiltinType::LitFloat:
     Encoding = llvm::dwarf::DW_ATE_float;
     break;
+  // HLSL Change - -Wswitch is disabled, so catch unhandled builtins here.
+  default:
+    llvm_unreachable("Unhandled builtin type in debug info");
   }
-  // HLSL Change - catch builtins that were given no debug encoding.
-  assert(Encoding != 0 && "Unhandled builtin type in debug info");
 
   switch (BT->getKind()) {
   case BuiltinType::Long:
