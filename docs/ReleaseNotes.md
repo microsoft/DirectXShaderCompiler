@@ -140,8 +140,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Reject root signatures with invalid shader visibility values.
 - Validation now requires the handle operand of `dx.op.annotateHandle`,
   `dx.op.annotateNodeHandle` and `dx.op.annotateNodeRecordHandle` to come
-  directly from an operation that creates the handle. A `phi` or `select` that
-  merges handles, `undef` and `zeroinitializer` are rejected.
+  directly from an operation that creates the handle, rejecting `phi` or `select`
+  merges, `undef` and `zeroinitializer`.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
