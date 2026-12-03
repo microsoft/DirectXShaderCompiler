@@ -140,6 +140,11 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Reject root signatures with invalid shader visibility values.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- Numeric global and constant buffer variables whose type is written as a
+  template-id (for example `W<int>`, `vector<float, 4>`, or
+  `matrix<float, 2, 2>`) are now implicitly `const` like other numeric globals;
+  assigning to them is now a compile error instead of a compiler crash
+  [#8966](https://github.com/microsoft/DirectXShaderCompiler/issues/8966).
 
 ### Upcoming Preview Release
 
