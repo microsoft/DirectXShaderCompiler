@@ -152,8 +152,8 @@ bool InitListHandler::tryToSplitStruct() {
 
   const RecordType *recordType = initType->getAs<RecordType>();
 
-  // Adjacent bitfields share one SPIR-V member, so the SPIR-V type is needed to
-  // map each AST field to its member index and bit range.
+  // Adjacent bitfields may share one SPIR-V member, so the SPIR-V type is
+  // needed to map each AST field to its member index and bit range.
   LowerTypeVisitor lowerTypeVisitor(astContext, theEmitter.getSpirvContext(),
                                     theEmitter.getSpirvOptions(), spvBuilder);
   const SpirvType *spirvType =

@@ -106,8 +106,10 @@ void main(uint3 id : SV_DispatchThreadID) {
   // CHECK: [[COPY_PAIR_WORD:%[0-9]+]] = OpCompositeExtract %uint {{%[0-9]+}} 0
   // CHECK-NOT: OpINotEqual
   // CHECK: OpCompositeConstruct {{%[^ ]+}} [[COPY_PAIR_WORD]]
+  // CHECK: OpStore
   StoredPairs[id.x * 2] = constantPair;
 
+  // CHECK-NOT: OpINotEqual
   // CHECK: OpCompositeConstruct {{%[^ ]+}} {{%[0-9]+}}
   // CHECK-NOT: OpINotEqual
   // CHECK: OpStore
