@@ -4254,6 +4254,9 @@ SpirvEmitter::processFlatConversion(const QualType type,
 SpirvInstruction *
 SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
   const auto opcode = expr->getOpcode();
+  const auto *rhs = expr->getRHS();
+  const auto *lhs = expr->getLHS();
+  ElementReuseScope reuseElements(*this, lhs);
 
   // Try to optimize floatMxN *= float and floatN *= float case
   if (opcode == BO_MulAssign) {
@@ -4262,9 +4265,6 @@ SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
     if (auto *result = tryToGenFloatVectorScale(expr))
       return result;
   }
-
-  const auto *rhs = expr->getRHS();
-  const auto *lhs = expr->getLHS();
 
   SpirvInstruction *lhsPtr = nullptr;
   auto *result = processBinaryOp(
@@ -5050,7 +5050,8 @@ SpirvEmitter::processTextureGatherCmp(const CXXMemberCallExpr *expr) {
 SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     const Expr *object, SpirvInstruction *location,
     SpirvInstruction *constOffset, SpirvInstruction *lod,
-    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range) {
+    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range,
+    SpirvInstruction *objectInfo) {
   // Loading for Buffer and RWBuffer translates to an OpImageFetch.
   // The result type of an OpImageFetch must be a vec4 of float or int.
   const auto type = object->getType();
@@ -5066,7 +5067,8 @@ SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     beginInvocationInterlock(loc, range);
   }
 
-  auto *objectInfo = loadIfGLValue(object, range);
+  objectInfo = objectInfo ? loadIfGLValue(object, objectInfo, range)
+                          : loadIfGLValue(object, range);
 
   // For Texture2DMS and Texture2DMSArray, Sample must be used rather than Lod.
   SpirvInstruction *sampleNumber = nullptr;
@@ -7292,33 +7294,11 @@ SpirvEmitter::processGetDimensions(const CXXMemberCallExpr *expr) {
 SpirvInstruction *
 SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
                                     SourceRange rangeOverride) {
-  { // Handle Buffer/RWBuffer/Texture/RWTexture indexing
-    const Expr *baseExpr = nullptr;
-    const Expr *indexExpr = nullptr;
-    const Expr *lodExpr = nullptr;
-
-    // For Textures, regular indexing (operator[]) uses slice 0.
-    if (isBufferTextureIndexing(expr, &baseExpr, &indexExpr)) {
-      auto *lod = (isTexture(baseExpr->getType()) ||
-                   isSampledTexture(baseExpr->getType()) ||
-                   isTextureMS(baseExpr->getType()))
-                      ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                  llvm::APInt(32, 0))
-                      : nullptr;
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-    // .mips[][] or .sample[][] must use the correct slice.
-    if (isTextureMipsSampleIndexing(expr, &baseExpr, &indexExpr, &lodExpr)) {
-      auto *lod = doExpr(lodExpr);
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-  }
+  // Handle Buffer/RWBuffer/Texture/RWTexture indexing, including .mips[][] and
+  // .sample[][].
+  if (auto element = evaluateBufferTextureElement(expr, rangeOverride))
+    return readBufferTextureElement(*element, expr->getExprLoc(),
+                                    rangeOverride);
 
   SourceRange range =
       (rangeOverride != SourceRange()) ? rangeOverride : expr->getSourceRange();
@@ -7735,6 +7715,8 @@ SpirvInstruction *SpirvEmitter::doUnaryOperator(const UnaryOperator *expr) {
   const auto opcode = expr->getOpcode();
   const auto *subExpr = expr->getSubExpr();
   const auto subType = subExpr->getType();
+  ElementReuseScope reuseElements(
+      *this, expr->isIncrementDecrementOp() ? subExpr : nullptr);
   auto *subValue = doExpr(subExpr);
   SourceRange range = expr->getSourceRange();
 
@@ -9310,27 +9292,22 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
 
   // Assigning to one component
   if (accessorSize == 1) {
-    if (isBufferTextureIndexing(dyn_cast_or_null<CXXOperatorCallExpr>(base))) {
-      // Assigning to one component of a RWBuffer/RWTexture element
-      // We need to use OpImageWrite here.
-      // Compose the new vector value first
-      auto *oldVec = doExpr(base, range);
-      auto *newVec = spvBuilder.createCompositeInsert(
-          baseType, oldVec, {accessor.Swz0}, rhs, lhs->getLocStart(), range);
-      auto *result = tryToAssignToRWBufferRWTexture(base, newVec, range);
-      assert(result); // Definitely RWBuffer/RWTexture assignment
-      (void)result;
+    // Assigning to one component of a RWBuffer/RWTexture element writes the
+    // whole element with that component replaced.
+    const auto insertComponent = [&](SpirvInstruction *oldVec) {
+      return spvBuilder.createCompositeInsert(baseType, oldVec, {accessor.Swz0},
+                                              rhs, lhs->getLocStart(), range);
+    };
+    if (tryToUpdateRWBufferRWTextureElement(base, insertComponent, range))
       return rhs; // TODO: incorrect for compound assignments
-    } else {
-      // Assigning to one component of mesh out attribute/indices vector object.
-      SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
-          astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
-      if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
-        return rhs;
-      // Assigning to one normal vector component. Nothing special, just fall
-      // back to the normal CodeGen path.
-      return nullptr;
-    }
+
+    // Assigning to one component of mesh out attribute/indices vector object.
+    SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
+        astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
+    if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
+      return rhs;
+    // Nothing special needs to be done for normal vector components.
+    return nullptr;
   }
 
   if (isSelectOrigin) {
@@ -9384,13 +9361,17 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
     selectors[position] = baseSize + i;
   }
 
+  const auto shuffleIn = [&](SpirvInstruction *oldVec) {
+    return spvBuilder.createVectorShuffle(baseType, oldVec, rhs, selectors,
+                                          lhs->getLocStart(), range);
+  };
+  if (tryToUpdateRWBufferRWTextureElement(base, shuffleIn, range))
+    return rhs;
+
   auto *vec1 = doExpr(base, range);
   auto *vec1Val = vec1->isRValue() ? vec1 : loadIfGLValue(base, vec1, range);
-  auto *shuffle = spvBuilder.createVectorShuffle(
-      baseType, vec1Val, rhs, selectors, lhs->getLocStart(), range);
-
-  if (!tryToAssignToRWBufferRWTexture(base, shuffle))
-    storeValue(vec1, shuffle, base->getType(), lhs->getLocStart(), range);
+  storeValue(vec1, shuffleIn(vec1Val), base->getType(), lhs->getLocStart(),
+             range);
 
   // TODO: OK, this return value is incorrect for compound assignments, for
   // which cases we should return lvalues. Should at least emit errors if
@@ -9398,45 +9379,106 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
   return rhs;
 }
 
+llvm::Optional<SpirvEmitter::BufferTextureElement>
+SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
+                                           SourceRange range) {
+  const auto *accessExpr = dyn_cast_or_null<CXXOperatorCallExpr>(expr);
+  auto reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end() && reused->second)
+    return reused->second;
+
+  const Expr *object = nullptr;
+  const Expr *locationExpr = nullptr;
+  const Expr *lodExpr = nullptr;
+  if (!isTextureMipsSampleIndexing(accessExpr, &object, &locationExpr,
+                                   &lodExpr) &&
+      !isBufferTextureIndexing(accessExpr, &object, &locationExpr))
+    return llvm::None;
+
+  // Plain indexing of a texture reads mip level 0 or sample 0.
+  const QualType type = object->getType();
+  SpirvInstruction *lod = nullptr;
+  if (lodExpr)
+    lod = doExpr(lodExpr, range);
+  // isTexture() is false for RWTexture2DMS, which is a UAV. Multisampled
+  // image accesses need a sample index, so check isTextureMS() too.
+  else if (isTexture(type) || isSampledTexture(type) || isTextureMS(type))
+    lod =
+        spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 0));
+  SpirvInstruction *location = doExpr(locationExpr, range);
+  const BufferTextureElement element{
+      object, doExpr(object->IgnoreParenLValueCasts(), range), location, lod};
+  // The evaluation above can add other targets and invalidate the iterator.
+  reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end())
+    reused->second = element;
+  return element;
+}
+
+const CXXOperatorCallExpr *
+SpirvEmitter::getWrittenElementAccess(const Expr *expr) {
+  expr = expr->IgnoreParenNoopCasts(astContext);
+  while (const auto *vecElemExpr = dyn_cast<HLSLVectorElementExpr>(expr)) {
+    hlsl::VectorMemberAccessPositions accessor;
+    condenseVectorElementExpr(vecElemExpr, &expr, &accessor);
+    // For a scalar element, like RWBuffer<float> buf, buf[i].x swizzles a
+    // one-element vector made from buf[i], and each further .x adds another
+    // conversion. Look through all of them, and any parentheses, to reach
+    // buf[i].
+    if (const auto *splat = dyn_cast<CastExpr>(expr))
+      if (splat->getCastKind() == CastKind::CK_HLSLVectorSplat)
+        expr = splat->getSubExpr()->IgnoreParenNoopCasts(astContext);
+  }
+  return dyn_cast<CXXOperatorCallExpr>(expr);
+}
+
+void SpirvEmitter::writeRWBufferRWTextureElement(
+    const BufferTextureElement &element, SpirvInstruction *value,
+    SourceLocation loc, SourceRange range) {
+  const QualType imageType = element.object->getType();
+  const bool rasterizerOrder = isRasterizerOrderedView(imageType);
+  if (rasterizerOrder)
+    beginInvocationInterlock(element.object->getExprLoc(), range);
+
+  auto *image = loadIfGLValue(element.object, element.objectInfo, range);
+  spvBuilder.createImageWrite(imageType, image, element.location, value,
+                              element.lod, loc, range);
+
+  if (rasterizerOrder)
+    spvBuilder.createEndInvocationInterlockEXT(element.object->getExprLoc(),
+                                               range);
+}
+
+bool SpirvEmitter::tryToUpdateRWBufferRWTextureElement(
+    const Expr *expr,
+    llvm::function_ref<SpirvInstruction *(SpirvInstruction *)> update,
+    SourceRange range) {
+  auto element = evaluateBufferTextureElement(expr, range);
+  if (!element)
+    return false;
+
+  const auto loc = expr->getExprLoc();
+  auto *oldValue = readBufferTextureElement(*element, loc, /*range*/ {});
+  writeRWBufferRWTextureElement(*element, update(oldValue), loc, range);
+  return true;
+}
+
+SpirvInstruction *
+SpirvEmitter::readBufferTextureElement(const BufferTextureElement &element,
+                                       SourceLocation loc, SourceRange range) {
+  return processBufferTextureLoad(element.object, element.location,
+                                  /*constOffset*/ nullptr, element.lod,
+                                  /*residencyCode*/ nullptr, loc, range,
+                                  element.objectInfo);
+}
+
 SpirvInstruction *SpirvEmitter::tryToAssignToRWBufferRWTexture(
     const Expr *lhs, SpirvInstruction *rhs, SourceRange range) {
-  const Expr *baseExpr = nullptr;
-  const Expr *indexExpr = nullptr;
-  const Expr *sampleExpr = nullptr;
-  const auto lhsExpr = dyn_cast<CXXOperatorCallExpr>(lhs);
-  if (isTextureMipsSampleIndexing(lhsExpr, &baseExpr, &indexExpr,
-                                  &sampleExpr) ||
-      isBufferTextureIndexing(lhsExpr, &baseExpr, &indexExpr)) {
-    auto *loc = doExpr(indexExpr, range);
-    const QualType imageType = baseExpr->getType();
-    auto *baseInfo = doExpr(baseExpr, range);
-    auto *sample =
-        sampleExpr ? doExpr(sampleExpr, range)
-                   : (isTextureMS(imageType)
-                          ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                      llvm::APInt(32, 0))
-                          : nullptr);
-
-    const bool rasterizerOrder = isRasterizerOrderedView(imageType);
-    if (rasterizerOrder) {
-      beginInvocationInterlock(baseExpr->getExprLoc(), range);
-    }
-
-    SpirvInstruction *image = baseInfo;
-    // If the base is an L-value (OpVariable, OpAccessChain to OpVariable), we
-    // need a load.
-    if (baseInfo->isLValue())
-      image = spvBuilder.createLoad(imageType, baseInfo, baseExpr->getExprLoc(),
-                                    range);
-    spvBuilder.createImageWrite(imageType, image, loc, rhs, sample,
-                                lhs->getExprLoc(), range);
-
-    if (rasterizerOrder) {
-      spvBuilder.createEndInvocationInterlockEXT(baseExpr->getExprLoc(), range);
-    }
-    return rhs;
-  }
-  return nullptr;
+  auto element = evaluateBufferTextureElement(lhs, range);
+  if (!element)
+    return nullptr;
+  writeRWBufferRWTextureElement(*element, rhs, lhs->getExprLoc(), range);
+  return rhs;
 }
 
 SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
@@ -14158,8 +14200,9 @@ SpirvEmitter::processIntrinsicSignUnsignedInt(const CallExpr *callExpr) {
   if (isVectorType(firstArgType)) {
     return actOnEachVec(0, firstArgType, callExpr->getType(), doExpr(firstArg));
   }
-  return processEachVectorInMatrix(firstArg, doExpr(firstArg), actOnEachVec,
-                                   srcLoc, srcRange);
+  return processEachVectorInMatrix(firstArg, callExpr->getType(),
+                                   doExpr(firstArg), actOnEachVec, srcLoc,
+                                   srcRange);
 }
 
 SpirvInstruction *
