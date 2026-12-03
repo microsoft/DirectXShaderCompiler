@@ -138,9 +138,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed incorrect shader results caused by stale overflow, exactness, and
   fast-math flags after merging equivalent code from both sides of a branch.
 - Reject root signatures with invalid shader visibility values.
-- Validation now rejects a `phi` or `select` of resource handles that is used
-  as the handle operand of `dx.op.annotateHandle`, `dx.op.annotateNodeHandle`
-  or `dx.op.annotateNodeRecordHandle`.
+- Validation now requires the handle operand of `dx.op.annotateHandle`,
+  `dx.op.annotateNodeHandle` and `dx.op.annotateNodeRecordHandle` to come
+  directly from an operation that creates the handle. A `phi` or `select` that
+  merges handles, `undef` and `zeroinitializer` are rejected.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
