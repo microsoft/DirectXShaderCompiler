@@ -67,6 +67,21 @@ bool isImplicitVarDeclInVkNamespace(const Decl *decl) {
   return false;
 }
 
+// Returns true if the given shader kind is a ray-tracing stage.
+bool shaderModelKindIsRayTracing(hlsl::ShaderModel::Kind kind) {
+  switch (kind) {
+  case hlsl::ShaderModel::Kind::RayGeneration:
+  case hlsl::ShaderModel::Kind::Intersection:
+  case hlsl::ShaderModel::Kind::AnyHit:
+  case hlsl::ShaderModel::Kind::ClosestHit:
+  case hlsl::ShaderModel::Kind::Miss:
+  case hlsl::ShaderModel::Kind::Callable:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Returns true if the given decl has the given semantic.
 bool hasSemantic(const DeclaratorDecl *decl,
                  hlsl::DXIL::SemanticKind semanticKind) {
@@ -801,6 +816,40 @@ void SpirvEmitter::HandleTranslationUnit(ASTContext &context) {
 
     if (context.getDiagnostics().hasErrorOccurred())
       return;
+  }
+
+  // Decide whether the resource-heap stride covers acceleration structure
+  // descriptors. The stride is a heap-layout contract shared by every resource
+  // runtime array, so it is decided here from the stage and the extension list,
+  // not from what the shader loads. SpirvBuilder builds it lazily and then
+  // fixes it, so this must run before any function is translated.
+  //
+  // The stride covers acceleration structures if any of these holds:
+  //   - An entry point is a ray-tracing stage.
+  //   - The user listed an extension that provides the acceleration structure
+  //     type (SPV_KHR_ray_query, SPV_KHR_ray_tracing or SPV_NV_ray_tracing)
+  //     with -fspv-extension. Without that option the feature manager reports
+  //     the KHR extensions as enabled for every shader, which says nothing
+  //     about this shader, so the default mode is not a trigger.
+  //
+  // The capability that makes the acceleration structure type valid is
+  // declared from the type itself, using the same provider (see
+  // CapabilityVisitor), so it is always consistent with this decision.
+  if (spirvOptions.useDescriptorHeap) {
+    bool needsAccelStruct = false;
+
+    for (const FunctionInfo *fi : workQueue)
+      if (shaderModelKindIsRayTracing(fi->shaderModelKind)) {
+        needsAccelStruct = true;
+        break;
+      }
+
+    if (!needsAccelStruct)
+      needsAccelStruct =
+          featureManager.hasExplicitAccelerationStructureProvider();
+
+    if (needsAccelStruct)
+      spvBuilder.registerResourceHeapAccelStruct();
   }
 
   // Translate all functions reachable from the entry function.
@@ -1758,9 +1807,9 @@ void SpirvEmitter::doFunctionDecl(const FunctionDecl *decl) {
         spvBuilder.createReturn(returnLoc);
       } else {
         // If the source code does not provide a proper return value for some
-        // control flow path, it's undefined behavior. We just return an
-        // undefined value here.
-        spvBuilder.createReturnValue(spvBuilder.getUndef(retType), returnLoc);
+        // control flow path, it's undefined behavior. OpUndef cannot be used
+        // for all return types, such as images and samplers in Vulkan.
+        spvBuilder.createUnreachable(returnLoc);
       }
     }
   }
@@ -2031,6 +2080,30 @@ bool SpirvEmitter::tryToCreateDescriptorHeapAlias(const VarDecl *decl,
     if (isDescriptorHeap(init->IgnoreParenCasts()))
       (void)doExpr(init->IgnoreParenCasts());
     return tryToAssignDescriptorHeapBufferAlias(decl, init);
+  }
+
+  if (isRaytracingAccelerationStructure(decl->getType())) {
+    if (SpirvInstruction *initVal = loadIfGLValue(init)) {
+      // The variable becomes a name for the loaded handle: acceleration
+      // structure handles are not stored in function variables. Record the
+      // heap state so that any later assignment to it is diagnosed.
+      declIdMapper.registerFnVarAlias(decl, initVal);
+      descriptorHeapVarState[decl] = DescriptorHeapVarState::Heap;
+    } else {
+      // The initializer could not be lowered and has been diagnosed (here or
+      // while evaluating it). Register a placeholder so that later uses of the
+      // variable do not hit the "unregistered decl" fatal error, which would
+      // bury the real diagnostic. Mixed keeps later assignments to it from
+      // being diagnosed again. The error fails the compilation, so the
+      // placeholder is never emitted.
+      emitError("cannot create descriptor heap acceleration structure alias "
+                "from initializer",
+                init->getExprLoc());
+      declIdMapper.registerFnVarAlias(decl,
+                                      spvBuilder.getUndef(decl->getType()));
+      descriptorHeapVarState[decl] = DescriptorHeapVarState::Mixed;
+    }
+    return true;
   }
 
   return false;
@@ -3220,11 +3293,13 @@ SpirvEmitter::tryToAssignToDescriptorHeapAlias(
                                          assignExpr->getExprLoc()))
     return tryToAssignToDescriptorHeapBuffer(assignExpr);
 
-  // The assignment was rejected. A heap buffer alias is represented only by its
-  // index variable, so the normal path has no destination to store into and
-  // would null-deref; consume the assignment instead. Image aliases do have a
+  // The assignment was rejected. Buffer aliases (tracked only by an index
+  // variable) and acceleration structure aliases (a name for a loaded handle)
+  // have no variable for the normal assignment path to store into, so it would
+  // dereference null; consume the assignment instead. Image aliases do have a
   // function variable, so they can fall through to the plain handle store.
-  if (descriptorHeapBufferAliasVars.count(dstVar))
+  if (descriptorHeapBufferAliasVars.count(dstVar) ||
+      declIdMapper.hasFnVarAlias(dstVar))
     return static_cast<SpirvInstruction *>(nullptr);
   return llvm::None;
 }
@@ -3252,7 +3327,11 @@ bool SpirvEmitter::tryHandleDescriptorHeapAssignment(const BinaryOperator *expr,
 
   if (llvm::Optional<SpirvInstruction *> aliasResult =
           tryToAssignToDescriptorHeapAlias(expr)) {
-    *result = aliasResult.getValue();
+    // A consumed assignment has no value of its own, but it can still be used
+    // as one, e.g. `(b = bound).Load(0)`; a null here would crash the code
+    // that consumes it.
+    *result = aliasResult.getValue() ? aliasResult.getValue()
+                                     : spvBuilder.getUndef(expr->getType());
     return true;
   }
 
@@ -3520,6 +3599,32 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
       if (retTy->isVoidType())
         return nullptr;
       return spvBuilder.getUndef(retTy);
+    }
+
+    // A heap-initialized acceleration structure is a compile-time alias for
+    // the loaded handle, with no variable to write to. Resource out/inout
+    // arguments are never copied back, so a callee's assignment would be lost.
+    if (spirvOptions.useDescriptorHeap &&
+        (param->hasAttr<HLSLOutAttr>() || param->hasAttr<HLSLInOutAttr>()) &&
+        isRaytracingAccelerationStructure(paramType.getNonReferenceType())) {
+      const auto *argRef = dyn_cast<DeclRefExpr>(arg->IgnoreParens());
+      const auto *argVar =
+          argRef ? dyn_cast<VarDecl>(argRef->getDecl()) : nullptr;
+      const auto stateIt = argVar ? descriptorHeapVarState.find(argVar)
+                                  : descriptorHeapVarState.end();
+      if (stateIt != descriptorHeapVarState.end() &&
+          stateIt->second == DescriptorHeapVarState::Heap) {
+        emitError("passing a RaytracingAccelerationStructure initialized from "
+                  "ResourceDescriptorHeap to an out/inout parameter is not "
+                  "supported with SPV_EXT_descriptor_heap",
+                  arg->getLocStart());
+
+        // Return a typed undef so downstream consumers remain valid
+        QualType retTy = callExpr->getCallReturnType(astContext);
+        if (retTy->isVoidType())
+          return nullptr;
+        return spvBuilder.getUndef(retTy);
+      }
     }
 
     // Get the evaluation info if this argument is referencing some variable
@@ -4149,6 +4254,9 @@ SpirvEmitter::processFlatConversion(const QualType type,
 SpirvInstruction *
 SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
   const auto opcode = expr->getOpcode();
+  const auto *rhs = expr->getRHS();
+  const auto *lhs = expr->getLHS();
+  ElementReuseScope reuseElements(*this, lhs);
 
   // Try to optimize floatMxN *= float and floatN *= float case
   if (opcode == BO_MulAssign) {
@@ -4157,9 +4265,6 @@ SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
     if (auto *result = tryToGenFloatVectorScale(expr))
       return result;
   }
-
-  const auto *rhs = expr->getRHS();
-  const auto *lhs = expr->getLHS();
 
   SpirvInstruction *lhsPtr = nullptr;
   auto *result = processBinaryOp(
@@ -4810,24 +4915,33 @@ SpirvInstruction *SpirvEmitter::processTextureGatherRGBACmpRGBA(
     // The offset arg is not optional.
     handleOffsetInMethodCall(expr, offsetStartIndex, &constOffset, &varOffset);
   } else if (numOffsetArgs == 4) {
-    auto *offset0 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex), isSpecConstantMode);
-    auto *offset1 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 1), isSpecConstantMode);
-    auto *offset2 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 2), isSpecConstantMode);
-    auto *offset3 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 3), isSpecConstantMode);
+    // ConstOffsets are relative to the texel of element w, so add each
+    // element's position in the 2x2 footprint to its HLSL offset.
+    const uint64_t elementOffsets[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    SpirvConstant *offsets[4] = {};
+    for (uint32_t i = 0; i < 4; ++i) {
+      const Expr *offsetExpr = expr->getArg(offsetStartIndex + i);
+      Expr::EvalResult evalResult;
+      if (!offsetExpr->EvaluateAsRValue(evalResult, astContext) ||
+          evalResult.HasSideEffects)
+        break;
+      for (uint32_t j = 0; j < 2; ++j) {
+        llvm::APInt &component = evalResult.Val.getVectorElt(j).getInt();
+        component += llvm::APInt(component.getBitWidth(), elementOffsets[i][j]);
+      }
+      offsets[i] = constEvaluator.translateAPValue(
+          evalResult.Val, offsetExpr->getType(), isSpecConstantMode);
+    }
 
     // If any of the offsets is not constant, we then need to emulate the call
     // using 4 OpImageGather instructions. Otherwise, we can leverage the
     // ConstOffsets image operand.
-    if (offset0 && offset1 && offset2 && offset3) {
+    if (offsets[0] && offsets[1] && offsets[2] && offsets[3]) {
       const QualType v2i32 = astContext.getExtVectorType(astContext.IntTy, 2);
       const auto offsetType = astContext.getConstantArrayType(
           v2i32, llvm::APInt(32, 4), clang::ArrayType::Normal, 0);
       constOffsets = spvBuilder.getConstantComposite(
-          offsetType, {offset0, offset1, offset2, offset3});
+          offsetType, {offsets[0], offsets[1], offsets[2], offsets[3]});
     } else {
       needsEmulation = true;
     }
@@ -4936,7 +5050,8 @@ SpirvEmitter::processTextureGatherCmp(const CXXMemberCallExpr *expr) {
 SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     const Expr *object, SpirvInstruction *location,
     SpirvInstruction *constOffset, SpirvInstruction *lod,
-    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range) {
+    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range,
+    SpirvInstruction *objectInfo) {
   // Loading for Buffer and RWBuffer translates to an OpImageFetch.
   // The result type of an OpImageFetch must be a vec4 of float or int.
   const auto type = object->getType();
@@ -4952,7 +5067,8 @@ SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     beginInvocationInterlock(loc, range);
   }
 
-  auto *objectInfo = loadIfGLValue(object, range);
+  objectInfo = objectInfo ? loadIfGLValue(object, objectInfo, range)
+                          : loadIfGLValue(object, range);
 
   // For Texture2DMS and Texture2DMSArray, Sample must be used rather than Lod.
   SpirvInstruction *sampleNumber = nullptr;
@@ -5300,24 +5416,42 @@ bool SpirvEmitter::diagnoseDescriptorHeapAliasMixing(const VarDecl *dstVar,
   // Only the resource kinds that use the compile-time alias mechanism can be
   // miscompiled by a mixed assignment. Other resources are stored into a real
   // function variable, which merges correctly across control flow.
+  // RaytracingAccelerationStructure is covered too: a heap-initialized one is
+  // a compile-time alias (see tryToCreateDescriptorHeapAlias).
   const QualType dstType = dstVar->getType();
-  if (!isRWTexture(dstType) && !isRWBuffer(dstType) &&
+  const bool isASType = isRaytracingAccelerationStructure(dstType);
+  if (!isASType && !isRWTexture(dstType) && !isRWBuffer(dstType) &&
       !isConstantTextureBuffer(dstType) &&
       !isAKindOfStructuredOrByteBuffer(dstType))
     return false;
 
   const bool srcIsHeap = isHeapSourcedValue(srcExpr->IgnoreParenCasts());
   const bool wasHeap = descriptorHeapImageAliasVars.count(dstVar) ||
-                       descriptorHeapBufferAliasVars.count(dstVar);
+                       descriptorHeapBufferAliasVars.count(dstVar) ||
+                       (stateIt != descriptorHeapVarState.end() &&
+                        stateIt->second == DescriptorHeapVarState::Heap);
   const bool wasBound = stateIt != descriptorHeapVarState.end() &&
                         stateIt->second == DescriptorHeapVarState::Bound;
+  // A heap-initialized acceleration structure is a compile-time name for the
+  // handle loaded by its initializer, with no variable to store a new handle
+  // into, so any reassignment is rejected, whether the new value is a bound
+  // resource or another heap access. Image and buffer aliases can be
+  // retargeted heap-to-heap; for them only crossing between bound and heap
+  // resources is rejected.
+  const bool isASReassignment = isASType && wasHeap;
   const bool mixingDetected =
       (srcIsHeap && wasBound) || (!srcIsHeap && wasHeap);
 
-  if (mixingDetected) {
-    emitError("mixing bound and descriptor heap resources in the same variable "
-              "is not supported with SPV_EXT_descriptor_heap",
-              loc);
+  if (isASReassignment || mixingDetected) {
+    if (isASReassignment)
+      emitError("reassigning a RaytracingAccelerationStructure initialized "
+                "from ResourceDescriptorHeap is not supported with "
+                "SPV_EXT_descriptor_heap",
+                loc);
+    else
+      emitError("mixing bound and descriptor heap resources in the same "
+                "variable is not supported with SPV_EXT_descriptor_heap",
+                loc);
     // Leave the alias in place: heap-initialized buffer vars have doVarDecl
     // return early (before createFnVar), making the alias their only handle;
     // erasing it crashes downstream. The emitted error fails the compilation.
@@ -5534,8 +5668,9 @@ SpirvInstruction *SpirvEmitter::emitDescriptorHeapBufferAccess(
 
   const BufferEXTType *bufferDescriptorType =
       spvContext.getBufferEXTType(bufferSC);
-  const SpirvType *arrayType =
-      getDescriptorHeapRuntimeArrayType(bufferDescriptorType);
+  // Buffer descriptors are always on the resource heap.
+  const SpirvType *arrayType = getDescriptorHeapRuntimeArrayType(
+      bufferDescriptorType, /*onSamplerHeap=*/false);
   SpirvUntypedAccessChainKHR *untypedAccessChainPtr =
       spvBuilder.createUntypedAccessChainKHR(untypedUniformConstantType,
                                              arrayType, heapVar, index,
@@ -7159,33 +7294,11 @@ SpirvEmitter::processGetDimensions(const CXXMemberCallExpr *expr) {
 SpirvInstruction *
 SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
                                     SourceRange rangeOverride) {
-  { // Handle Buffer/RWBuffer/Texture/RWTexture indexing
-    const Expr *baseExpr = nullptr;
-    const Expr *indexExpr = nullptr;
-    const Expr *lodExpr = nullptr;
-
-    // For Textures, regular indexing (operator[]) uses slice 0.
-    if (isBufferTextureIndexing(expr, &baseExpr, &indexExpr)) {
-      auto *lod = (isTexture(baseExpr->getType()) ||
-                   isSampledTexture(baseExpr->getType()) ||
-                   isTextureMS(baseExpr->getType()))
-                      ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                  llvm::APInt(32, 0))
-                      : nullptr;
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-    // .mips[][] or .sample[][] must use the correct slice.
-    if (isTextureMipsSampleIndexing(expr, &baseExpr, &indexExpr, &lodExpr)) {
-      auto *lod = doExpr(lodExpr);
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-  }
+  // Handle Buffer/RWBuffer/Texture/RWTexture indexing, including .mips[][] and
+  // .sample[][].
+  if (auto element = evaluateBufferTextureElement(expr, rangeOverride))
+    return readBufferTextureElement(*element, expr->getExprLoc(),
+                                    rangeOverride);
 
   SourceRange range =
       (rangeOverride != SourceRange()) ? rangeOverride : expr->getSourceRange();
@@ -7231,6 +7344,25 @@ SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
           return nullptr;
         }
 
+        // The stride was decided without an acceleration structure term (not a
+        // ray-tracing stage, no ray extension listed). Reject the load: the
+        // heap would be indexed with a stride that may be too narrow.
+        // Exception: with -fvk-resource-heap-stride the stride is a literal
+        // chosen by the user, so there is no computed stride to widen.
+        if (isRaytracingAccelerationStructure(resourceType) &&
+            !spvBuilder.resourceHeapStrideIncludesAccelStruct() &&
+            !spirvOptions.resourceHeapStride.has_value()) {
+          emitError("acceleration structure loaded from ResourceDescriptorHeap "
+                    "requires the resource heap stride to account for "
+                    "acceleration structure descriptors; compile with "
+                    "-fspv-extension=SPV_KHR_ray_tracing, "
+                    "-fspv-extension=SPV_NV_ray_tracing, "
+                    "-fspv-extension=SPV_KHR_ray_query, or "
+                    "-fvk-resource-heap-stride",
+                    expr->getExprLoc());
+          return nullptr;
+        }
+
         if (isAKindOfStructuredOrByteBuffer(resourceType) ||
             isConstantTextureBuffer(resourceType))
           return emitDescriptorHeapBufferAccess(resourceType, var, index, expr,
@@ -7244,8 +7376,9 @@ SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
         const SpirvType *handleType =
             lowerTypeVisitor.lowerType(resourceType, SpirvLayoutRule::Void,
                                        llvm::None, baseExpr->getExprLoc());
-        const SpirvType *arrayType =
-            getDescriptorHeapRuntimeArrayType(handleType);
+        // The stride belongs to the heap being indexed.
+        const SpirvType *arrayType = getDescriptorHeapRuntimeArrayType(
+            handleType, isSamplerDescriptorHeap(decl));
         SpirvUntypedAccessChainKHR *untypedAccessChainPtr =
             spvBuilder.createUntypedAccessChainKHR(untypedUniformConstantType,
                                                    arrayType, var, index,
@@ -7582,6 +7715,8 @@ SpirvInstruction *SpirvEmitter::doUnaryOperator(const UnaryOperator *expr) {
   const auto opcode = expr->getOpcode();
   const auto *subExpr = expr->getSubExpr();
   const auto subType = subExpr->getType();
+  ElementReuseScope reuseElements(
+      *this, expr->isIncrementDecrementOp() ? subExpr : nullptr);
   auto *subValue = doExpr(subExpr);
   SourceRange range = expr->getSourceRange();
 
@@ -9157,27 +9292,22 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
 
   // Assigning to one component
   if (accessorSize == 1) {
-    if (isBufferTextureIndexing(dyn_cast_or_null<CXXOperatorCallExpr>(base))) {
-      // Assigning to one component of a RWBuffer/RWTexture element
-      // We need to use OpImageWrite here.
-      // Compose the new vector value first
-      auto *oldVec = doExpr(base, range);
-      auto *newVec = spvBuilder.createCompositeInsert(
-          baseType, oldVec, {accessor.Swz0}, rhs, lhs->getLocStart(), range);
-      auto *result = tryToAssignToRWBufferRWTexture(base, newVec, range);
-      assert(result); // Definitely RWBuffer/RWTexture assignment
-      (void)result;
+    // Assigning to one component of a RWBuffer/RWTexture element writes the
+    // whole element with that component replaced.
+    const auto insertComponent = [&](SpirvInstruction *oldVec) {
+      return spvBuilder.createCompositeInsert(baseType, oldVec, {accessor.Swz0},
+                                              rhs, lhs->getLocStart(), range);
+    };
+    if (tryToUpdateRWBufferRWTextureElement(base, insertComponent, range))
       return rhs; // TODO: incorrect for compound assignments
-    } else {
-      // Assigning to one component of mesh out attribute/indices vector object.
-      SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
-          astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
-      if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
-        return rhs;
-      // Assigning to one normal vector component. Nothing special, just fall
-      // back to the normal CodeGen path.
-      return nullptr;
-    }
+
+    // Assigning to one component of mesh out attribute/indices vector object.
+    SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
+        astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
+    if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
+      return rhs;
+    // Nothing special needs to be done for normal vector components.
+    return nullptr;
   }
 
   if (isSelectOrigin) {
@@ -9231,13 +9361,17 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
     selectors[position] = baseSize + i;
   }
 
+  const auto shuffleIn = [&](SpirvInstruction *oldVec) {
+    return spvBuilder.createVectorShuffle(baseType, oldVec, rhs, selectors,
+                                          lhs->getLocStart(), range);
+  };
+  if (tryToUpdateRWBufferRWTextureElement(base, shuffleIn, range))
+    return rhs;
+
   auto *vec1 = doExpr(base, range);
   auto *vec1Val = vec1->isRValue() ? vec1 : loadIfGLValue(base, vec1, range);
-  auto *shuffle = spvBuilder.createVectorShuffle(
-      baseType, vec1Val, rhs, selectors, lhs->getLocStart(), range);
-
-  if (!tryToAssignToRWBufferRWTexture(base, shuffle))
-    storeValue(vec1, shuffle, base->getType(), lhs->getLocStart(), range);
+  storeValue(vec1, shuffleIn(vec1Val), base->getType(), lhs->getLocStart(),
+             range);
 
   // TODO: OK, this return value is incorrect for compound assignments, for
   // which cases we should return lvalues. Should at least emit errors if
@@ -9245,45 +9379,106 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
   return rhs;
 }
 
+llvm::Optional<SpirvEmitter::BufferTextureElement>
+SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
+                                           SourceRange range) {
+  const auto *accessExpr = dyn_cast_or_null<CXXOperatorCallExpr>(expr);
+  auto reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end() && reused->second)
+    return reused->second;
+
+  const Expr *object = nullptr;
+  const Expr *locationExpr = nullptr;
+  const Expr *lodExpr = nullptr;
+  if (!isTextureMipsSampleIndexing(accessExpr, &object, &locationExpr,
+                                   &lodExpr) &&
+      !isBufferTextureIndexing(accessExpr, &object, &locationExpr))
+    return llvm::None;
+
+  // Plain indexing of a texture reads mip level 0 or sample 0.
+  const QualType type = object->getType();
+  SpirvInstruction *lod = nullptr;
+  if (lodExpr)
+    lod = doExpr(lodExpr, range);
+  // isTexture() is false for RWTexture2DMS, which is a UAV. Multisampled
+  // image accesses need a sample index, so check isTextureMS() too.
+  else if (isTexture(type) || isSampledTexture(type) || isTextureMS(type))
+    lod =
+        spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 0));
+  SpirvInstruction *location = doExpr(locationExpr, range);
+  const BufferTextureElement element{
+      object, doExpr(object->IgnoreParenLValueCasts(), range), location, lod};
+  // The evaluation above can add other targets and invalidate the iterator.
+  reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end())
+    reused->second = element;
+  return element;
+}
+
+const CXXOperatorCallExpr *
+SpirvEmitter::getWrittenElementAccess(const Expr *expr) {
+  expr = expr->IgnoreParenNoopCasts(astContext);
+  while (const auto *vecElemExpr = dyn_cast<HLSLVectorElementExpr>(expr)) {
+    hlsl::VectorMemberAccessPositions accessor;
+    condenseVectorElementExpr(vecElemExpr, &expr, &accessor);
+    // For a scalar element, like RWBuffer<float> buf, buf[i].x swizzles a
+    // one-element vector made from buf[i], and each further .x adds another
+    // conversion. Look through all of them, and any parentheses, to reach
+    // buf[i].
+    if (const auto *splat = dyn_cast<CastExpr>(expr))
+      if (splat->getCastKind() == CastKind::CK_HLSLVectorSplat)
+        expr = splat->getSubExpr()->IgnoreParenNoopCasts(astContext);
+  }
+  return dyn_cast<CXXOperatorCallExpr>(expr);
+}
+
+void SpirvEmitter::writeRWBufferRWTextureElement(
+    const BufferTextureElement &element, SpirvInstruction *value,
+    SourceLocation loc, SourceRange range) {
+  const QualType imageType = element.object->getType();
+  const bool rasterizerOrder = isRasterizerOrderedView(imageType);
+  if (rasterizerOrder)
+    beginInvocationInterlock(element.object->getExprLoc(), range);
+
+  auto *image = loadIfGLValue(element.object, element.objectInfo, range);
+  spvBuilder.createImageWrite(imageType, image, element.location, value,
+                              element.lod, loc, range);
+
+  if (rasterizerOrder)
+    spvBuilder.createEndInvocationInterlockEXT(element.object->getExprLoc(),
+                                               range);
+}
+
+bool SpirvEmitter::tryToUpdateRWBufferRWTextureElement(
+    const Expr *expr,
+    llvm::function_ref<SpirvInstruction *(SpirvInstruction *)> update,
+    SourceRange range) {
+  auto element = evaluateBufferTextureElement(expr, range);
+  if (!element)
+    return false;
+
+  const auto loc = expr->getExprLoc();
+  auto *oldValue = readBufferTextureElement(*element, loc, /*range*/ {});
+  writeRWBufferRWTextureElement(*element, update(oldValue), loc, range);
+  return true;
+}
+
+SpirvInstruction *
+SpirvEmitter::readBufferTextureElement(const BufferTextureElement &element,
+                                       SourceLocation loc, SourceRange range) {
+  return processBufferTextureLoad(element.object, element.location,
+                                  /*constOffset*/ nullptr, element.lod,
+                                  /*residencyCode*/ nullptr, loc, range,
+                                  element.objectInfo);
+}
+
 SpirvInstruction *SpirvEmitter::tryToAssignToRWBufferRWTexture(
     const Expr *lhs, SpirvInstruction *rhs, SourceRange range) {
-  const Expr *baseExpr = nullptr;
-  const Expr *indexExpr = nullptr;
-  const Expr *sampleExpr = nullptr;
-  const auto lhsExpr = dyn_cast<CXXOperatorCallExpr>(lhs);
-  if (isTextureMipsSampleIndexing(lhsExpr, &baseExpr, &indexExpr,
-                                  &sampleExpr) ||
-      isBufferTextureIndexing(lhsExpr, &baseExpr, &indexExpr)) {
-    auto *loc = doExpr(indexExpr, range);
-    const QualType imageType = baseExpr->getType();
-    auto *baseInfo = doExpr(baseExpr, range);
-    auto *sample =
-        sampleExpr ? doExpr(sampleExpr, range)
-                   : (isTextureMS(imageType)
-                          ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                      llvm::APInt(32, 0))
-                          : nullptr);
-
-    const bool rasterizerOrder = isRasterizerOrderedView(imageType);
-    if (rasterizerOrder) {
-      beginInvocationInterlock(baseExpr->getExprLoc(), range);
-    }
-
-    SpirvInstruction *image = baseInfo;
-    // If the base is an L-value (OpVariable, OpAccessChain to OpVariable), we
-    // need a load.
-    if (baseInfo->isLValue())
-      image = spvBuilder.createLoad(imageType, baseInfo, baseExpr->getExprLoc(),
-                                    range);
-    spvBuilder.createImageWrite(imageType, image, loc, rhs, sample,
-                                lhs->getExprLoc(), range);
-
-    if (rasterizerOrder) {
-      spvBuilder.createEndInvocationInterlockEXT(baseExpr->getExprLoc(), range);
-    }
-    return rhs;
-  }
-  return nullptr;
+  auto element = evaluateBufferTextureElement(lhs, range);
+  if (!element)
+    return nullptr;
+  writeRWBufferRWTextureElement(*element, rhs, lhs->getExprLoc(), range);
+  return rhs;
 }
 
 SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
@@ -9692,15 +9887,24 @@ void SpirvEmitter::createSpecConstant(const VarDecl *varDecl) {
 }
 
 const SpirvType *
-SpirvEmitter::getDescriptorHeapRuntimeArrayType(const SpirvType *elemType) {
-  // SPV_EXT_descriptor_heap: apply a client-API-defined byte stride via an
-  // ArrayStrideIdEXT decoration. The sampler heap holds a single descriptor
-  // type, so its stride is the sampler descriptor size. The resource heap is a
-  // shared flat array in which any resource descriptor may sit at any slot, so
-  // every resource runtime array must use one common stride: max(sizeof(image),
-  // sizeof(buffer)). Using the accessed element size would be wrong for the
-  // resource heap.
-  SpirvInstruction *strideId = isa<SamplerType>(elemType)
+SpirvEmitter::getDescriptorHeapRuntimeArrayType(const SpirvType *elemType,
+                                                bool onSamplerHeap) {
+  // -fvk-{resource,sampler}-heap-stride replaces the computed stride: the array
+  // carries a literal ArrayStride and no ArrayStrideIdEXT.
+  const std::optional<uint32_t> &cliStride =
+      onSamplerHeap ? spirvOptions.samplerHeapStride
+                    : spirvOptions.resourceHeapStride;
+  if (cliStride.has_value())
+    return spvContext.getRuntimeArrayType(elemType, *cliStride);
+
+  // Descriptor sizes are defined by the client API, so the stride is an
+  // ArrayStrideIdEXT operand rather than a literal. The sampler heap holds one
+  // descriptor type. The resource heap is a flat array in which any resource
+  // descriptor may sit at any slot, so all its runtime arrays share one stride
+  // (see SpirvBuilder::getResourceHeapArrayStride) instead of the stride of the
+  // accessed type. As with the literal override above, the stride follows the
+  // heap that is accessed, not the element type.
+  SpirvInstruction *strideId = onSamplerHeap
                                    ? spvBuilder.getSamplerHeapArrayStride()
                                    : spvBuilder.getResourceHeapArrayStride();
   return spvContext.getRuntimeArrayType(elemType, llvm::None, strideId);
@@ -13996,8 +14200,9 @@ SpirvEmitter::processIntrinsicSignUnsignedInt(const CallExpr *callExpr) {
   if (isVectorType(firstArgType)) {
     return actOnEachVec(0, firstArgType, callExpr->getType(), doExpr(firstArg));
   }
-  return processEachVectorInMatrix(firstArg, doExpr(firstArg), actOnEachVec,
-                                   srcLoc, srcRange);
+  return processEachVectorInMatrix(firstArg, callExpr->getType(),
+                                   doExpr(firstArg), actOnEachVec, srcLoc,
+                                   srcRange);
 }
 
 SpirvInstruction *
