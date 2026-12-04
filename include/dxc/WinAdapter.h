@@ -55,37 +55,13 @@
 #undef IN
 #undef OUT
 
+#ifdef interface
+#undef interface
+#endif
+
 #ifdef MemoryFence
 #undef MemoryFence
 #endif
-
-#undef SysFreeString
-#undef SysAllocStringLen
-#undef SysStringLen
-
-#define EventRegisterMicrosoft_Windows_DXCompiler_API()
-#define EventRegisterMicrosoft_Windows_DxcRuntime_API()
-#define EventUnregisterMicrosoft_Windows_DXCompiler_API()
-#define EventUnregisterMicrosoft_Windows_DxcRuntime_API()
-
-#define DxcEtw_DXCompilerCompile_Start()
-#define DxcEtw_DXCompilerCompile_Stop(hr)
-#define DxcEtw_DXCompilerCreateInstance_Start()
-#define DxcEtw_DXCompilerCreateInstance_Stop(hr)
-#define DxcEtw_DXCompilerDisassemble_Start()
-#define DxcEtw_DXCompilerDisassemble_Stop(hr)
-#define DxcEtw_DXCompilerInitialization_Start()
-#define DxcEtw_DXCompilerInitialization_Stop(hr)
-#define DxcEtw_DXCompilerPreprocess_Start()
-#define DxcEtw_DXCompilerPreprocess_Stop(hr)
-#define DxcEtw_DXCompilerShutdown_Start()
-#define DxcEtw_DXCompilerShutdown_Stop(hr)
-#define DxcEtw_DxcValidation_Start()
-#define DxcEtw_DxcValidation_Stop(hr)
-#define DxcRuntimeEtw_DxcRuntimeInitialization_Start()
-#define DxcRuntimeEtw_DxcRuntimeInitialization_Stop(HR)
-#define DxcRuntimeEtw_DxcRuntimeShutdown_Start()
-#define DxcRuntimeEtw_DxcRuntimeShutdown_Stop(S_OK)
 
 #define ATLASSERT assert
 #define ATLASSUME(expr) do { ATLASSERT(expr); __analysis_assume(!!(expr)); } while(0)
