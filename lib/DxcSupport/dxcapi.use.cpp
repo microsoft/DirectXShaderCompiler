@@ -21,10 +21,15 @@
 
 namespace dxc {
 
+#ifdef _WIN32
+const char *kDxCompilerLib = "dxcompiler.dll";
+const char *kDxilLib = "dxil.dll";
+#else
 const char *kDxCompilerLib =
     CMAKE_SHARED_LIBRARY_PREFIX "dxcompiler" CMAKE_SHARED_LIBRARY_SUFFIX;
 const char *kDxilLib =
     CMAKE_SHARED_LIBRARY_PREFIX "dxil" CMAKE_SHARED_LIBRARY_SUFFIX;
+#endif
 
 #ifdef _WIN32
 static void TrimEOL(char *pMsg) {
