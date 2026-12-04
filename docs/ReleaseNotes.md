@@ -141,6 +141,12 @@ line upon naming the release. Refer to previous for appropriate section names.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
+#### SPIR-V
+
+- Rich debug info now emits a `DebugGlobalVariable` for the `$Globals` block
+  and a `DebugTypeMember` for each uniform member, so debuggers can
+  distinguish member storage.
+
 ### Upcoming Preview Release
 
 These changes apply to experimental preview shader models only and will not be
