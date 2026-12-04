@@ -50,9 +50,9 @@ The included licenses apply to the following files:
 - Matrix element swizzle writes (such as `._m01`) to SPIR-V mesh shader outputs
   now report an error instead of being silently dropped.
 - SPIR-V mesh shaders correctly write outputs passed as `out` arguments,
-  including whole arrays, size-one vectors and matrices, and side-effecting
-  indices, and diagnose mesh outputs passed to `inout` parameters, including
-  `inout`-qualified `vertices`, `primitives`, and `indices` parameters.
+  including size-one vectors and matrices and side-effecting indices, and
+  diagnose mesh outputs passed to `inout` parameters or whole output arrays
+  passed without an `out vertices`, `out primitives`, or `out indices` parameter.
 - Fixed mesh shader output writes through a multi-component swizzle evaluating
   the index expression more than once.
 - Fixed SPIR-V mesh shader writes to `float1` output components and argument

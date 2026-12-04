@@ -4,8 +4,10 @@
 // RUN: not %dxc -T ms_6_6 -E main -DINOUT_SCALAR -spirv -fspv-target-env=vulkan1.3 %s 2>&1 | FileCheck %s --check-prefix=INOUT
 // RUN: not %dxc -T ms_6_6 -E main -DINOUT_ARRAY -spirv -fspv-target-env=vulkan1.3 %s 2>&1 | FileCheck %s --check-prefix=INOUT
 // RUN: not %dxc -T ms_6_6 -E main -DINOUT_FLOAT1 -spirv -fspv-target-env=vulkan1.3 %s 2>&1 | FileCheck %s --check-prefix=INOUT
-// RUN: %dxc -T ms_6_6 -E main -DARRAY -spirv -fspv-target-env=vulkan1.3 %s | FileCheck %s --check-prefixes=ARRAY,EXT
-// RUN: %dxc -T ms_6_6 -E main -DARRAY -spirv -fspv-target-env=vulkan1.3 -fspv-extension=SPV_NV_mesh_shader %s | FileCheck %s --check-prefixes=ARRAY,NV
+// RUN: not %dxc -T ms_6_6 -E main -DWHOLE -spirv -fspv-target-env=vulkan1.3 %s 2>&1 | FileCheck %s --check-prefix=WHOLE
+// RUN: not %dxc -T ms_6_6 -E main -DWHOLE -spirv -fspv-target-env=vulkan1.3 -fspv-extension=SPV_NV_mesh_shader %s 2>&1 | FileCheck %s --check-prefix=WHOLE
+// RUN: %dxc -T ms_6_6 -E main -DQUALIFIED_FILL -fcgl -spirv -fspv-target-env=vulkan1.3 %s | FileCheck %s --check-prefix=FILL
+// RUN: %dxc -T ms_6_6 -E main -DQUALIFIED_FILL -fcgl -spirv -fspv-target-env=vulkan1.3 -fspv-extension=SPV_NV_mesh_shader %s | FileCheck %s --check-prefix=FILL
 // RUN: %dxc -T ms_6_6 -E main -DSIDE_EFFECT -spirv -fspv-target-env=vulkan1.3 %s | FileCheck %s --check-prefix=SIDE
 // RUN: %dxc -T ms_6_6 -E main -DSIDE_EFFECT -spirv -fspv-target-env=vulkan1.3 -fspv-extension=SPV_NV_mesh_shader %s | FileCheck %s --check-prefix=SIDE
 // RUN: %dxc -T ms_6_6 -E main -DQUALIFIED -fcgl -spirv -fspv-target-env=vulkan1.3 %s | FileCheck %s --check-prefix=QUAL
@@ -162,52 +164,25 @@
 // QUAL: [[INNER_VALUE:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_VALUE %int_1
 // QUAL-NEXT: OpStore [[INNER_VALUE]]
 
-// ARRAY-DAG: OpDecorate [[ARRAY_POSITION:%[0-9A-Za-z_]+]] BuiltIn Position
-// ARRAY-DAG: OpDecorate [[ARRAY_ID:%[0-9A-Za-z_]+]] BuiltIn PrimitiveId
-// EXT-DAG: OpDecorate [[ARRAY_INDICES:%[0-9A-Za-z_]+]] BuiltIn PrimitiveTriangleIndicesEXT
-// NV-DAG: OpDecorate [[ARRAY_INDICES:%[0-9A-Za-z_]+]] BuiltIn PrimitiveIndicesNV
-// ARRAY: [[POS0:%[0-9]+]] = OpAccessChain %_ptr_Output_v4float [[ARRAY_POSITION]] %int_0
-// ARRAY-NEXT: OpStore [[POS0]]
-// ARRAY-NOT: OpStore
-// ARRAY: [[VALUE0:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_VALUE %int_0
-// ARRAY-NEXT: OpStore [[VALUE0]] %float_10
-// ARRAY-NOT: OpStore
-// ARRAY: [[ARRAY_EXTRA0:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_EXTRA %int_0{{$}}
-// ARRAY-NEXT: OpStore [[ARRAY_EXTRA0]] %float_13
-// ARRAY-NOT: OpStore
-// ARRAY: [[POS1:%[0-9]+]] = OpAccessChain %_ptr_Output_v4float [[ARRAY_POSITION]] %int_1
-// ARRAY-NEXT: OpStore [[POS1]]
-// ARRAY-NOT: OpStore
-// ARRAY: [[VALUE1:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_VALUE %int_1
-// ARRAY-NEXT: OpStore [[VALUE1]] %float_11
-// ARRAY-NOT: OpStore
-// ARRAY: [[ARRAY_EXTRA1:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_EXTRA %int_1{{$}}
-// ARRAY-NEXT: OpStore [[ARRAY_EXTRA1]] %float_14
-// ARRAY-NOT: OpStore
-// ARRAY: [[POS2:%[0-9]+]] = OpAccessChain %_ptr_Output_v4float [[ARRAY_POSITION]] %int_2
-// ARRAY-NEXT: OpStore [[POS2]]
-// ARRAY-NOT: OpStore
-// ARRAY: [[VALUE2:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_VALUE %int_2
-// ARRAY-NEXT: OpStore [[VALUE2]] %float_12
-// ARRAY-NOT: OpStore
-// ARRAY: [[ARRAY_EXTRA2:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_EXTRA %int_2{{$}}
-// ARRAY-NEXT: OpStore [[ARRAY_EXTRA2]] %float_15
-// ARRAY-NOT: OpStore
-// ARRAY: [[ARRAY_ID0:%[0-9]+]] = OpAccessChain %_ptr_Output_uint [[ARRAY_ID]] %int_0
-// ARRAY-NEXT: OpStore [[ARRAY_ID0]] %uint_8
-// ARRAY-NOT: OpStore
-// EXT: [[ARRAY_TRIANGLE:%[0-9]+]] = OpAccessChain %_ptr_Output_v3uint [[ARRAY_INDICES]] %int_0
-// EXT-NEXT: OpStore [[ARRAY_TRIANGLE]]
-// NV: [[ARRAY_INDEX0:%[0-9]+]] = OpAccessChain %_ptr_Output_uint [[ARRAY_INDICES]] %uint_0
-// NV-NEXT: OpStore [[ARRAY_INDEX0]] %uint_0
-// NV-NOT: OpStore
-// NV: [[ARRAY_INDEX1:%[0-9]+]] = OpAccessChain %_ptr_Output_uint [[ARRAY_INDICES]] %uint_1
-// NV-NEXT: OpStore [[ARRAY_INDEX1]] %uint_1
-// NV-NOT: OpStore
-// NV: [[ARRAY_INDEX2:%[0-9]+]] = OpAccessChain %_ptr_Output_uint [[ARRAY_INDICES]] %uint_2
-// NV-NEXT: OpStore [[ARRAY_INDEX2]] %uint_2
-// ARRAY-NOT: OpStore
-// ARRAY: OpFunctionEnd
+// WHOLE-NOT: error:
+// WHOLE: error: passing a whole mesh shader output array to a parameter without a 'vertices', 'primitives' or 'indices' qualifier is not supported
+// WHOLE-NEXT: fill(v, tid);
+// WHOLE-NOT: error:
+// WHOLE: error: passing a whole mesh shader output array
+// WHOLE-NEXT: setPrimitives(p);
+// WHOLE-NOT: error:
+// WHOLE: error: passing a whole mesh shader output array
+// WHOLE-NEXT: setTriangles(t);
+// WHOLE-NOT: error:
+
+// FILL: OpDecorate [[FILL_POSITION:%[0-9A-Za-z_]+]] BuiltIn Position
+// FILL: %src_main = OpFunction
+// FILL: OpFunctionCall %void %fill %v
+// FILL-NOT: OpStore
+// FILL: OpFunctionEnd
+// FILL: %fill = OpFunction
+// FILL: [[FILL_DEST:%[0-9]+]] = OpAccessChain %_ptr_Output_v4float [[FILL_POSITION]]
+// FILL-NEXT: OpStore [[FILL_DEST]]
 
 // SIDE-DAG: OpDecorate [[SIDE_POSITION:%[0-9A-Za-z_]+]] BuiltIn Position
 // SIDE-DAG: OpDecorate [[SIDE_ID:%[0-9A-Za-z_]+]] BuiltIn PrimitiveId
@@ -273,19 +248,6 @@ void bumpI(inout int x) { x += 1; }
 void bumpB(inout bool x) { x = !x; }
 float setRet(out float x) { x = 9; return 1; }
 float bumpRet(inout float x) { x += 1; return x; }
-void setVertices(out Vertex v[3]) {
-  v[0].position = float4(0, 0, 0, 1);
-  v[0].value = 10;
-  v[0].extra = 13;
-  v[1].position = float4(1, 0, 0, 1);
-  v[1].value = 11;
-  v[1].extra = 14;
-  v[2].position = float4(0, 1, 0, 1);
-  v[2].value = 12;
-  v[2].extra = 15;
-}
-void setPrimitives(out Primitive p[1]) { p[0].id = 8; }
-void setTriangles(out uint3 t[1]) { t[0] = uint3(0, 1, 2); }
 void bumpArr(inout Vertex v[3]) { v[0].value += 1; }
 void inner(out vertices Vertex v[3], out primitives Primitive p[1],
            out indices uint3 t[1]) {
@@ -296,6 +258,30 @@ void inner(out vertices Vertex v[3], out primitives Primitive p[1],
 void inoutVertices(inout vertices Vertex v[3]) { v[0].value = 9; }
 void inoutPrimitives(inout primitives Primitive p[1]) { p[0].id = 8; }
 void inoutIndices(inout indices uint3 t[1]) { t[0] = uint3(0, 1, 2); }
+
+#if defined(WHOLE) || defined(QUALIFIED_FILL)
+#ifdef QUALIFIED_FILL
+void fill(out vertices Vertex a[4], uint i) {
+#else
+void fill(out Vertex a[4], uint i) {
+#endif
+  a[i].position = float4(i, 0, 0, 1);
+}
+void setPrimitives(out Primitive p[1]) { p[0].id = 8; }
+void setTriangles(out uint3 t[1]) { t[0] = uint3(0, 1, 2); }
+
+[numthreads(4, 1, 1)]
+[outputtopology("triangle")]
+void main(out vertices Vertex v[4], out primitives Primitive p[1],
+          out indices uint3 t[1], uint tid : SV_GroupIndex) {
+  SetMeshOutputCounts(4, 1);
+  fill(v, tid);
+#ifdef WHOLE
+  setPrimitives(p);
+  setTriangles(t);
+#endif
+}
+#else
 
 [numthreads(1, 1, 1)]
 [outputtopology("triangle")]
@@ -367,10 +353,6 @@ void main(out vertices Vertex vertices[3],
   primitives[0].id = i;
 #elif defined(QUALIFIED)
   inner(vertices, primitives, triangles);
-#elif defined(ARRAY)
-  setVertices(vertices);
-  setPrimitives(primitives);
-  setTriangles(triangles);
 #elif defined(SIDE_EFFECT)
   int i = 0;
   setFloat(vertices[i++].value);
@@ -406,3 +388,4 @@ void main(out vertices Vertex vertices[3],
 #endif
 #endif
 }
+#endif

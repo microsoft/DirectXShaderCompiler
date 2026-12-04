@@ -3686,11 +3686,10 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
                                              arg->getLocStart());
     }
 
-    // Mesh shader outputs are written through Output variables rather than
-    // through the storage the argument designates, so out/inout arguments
-    // must be copied through a temporary and written back after the call.
-    // Mesh-qualified 'out' parameters already write directly to Output
-    // variables; 'inout' ones would read them and are diagnosed below.
+    // Unqualified 'out' element arguments use a temporary and are written
+    // back after the call. Mesh-qualified 'out' parameters write directly
+    // to Output variables. Whole-array copy-back and 'inout' reads are
+    // diagnosed below.
     const bool isMSOutParam = (param->hasAttr<HLSLVerticesAttr>() ||
                                param->hasAttr<HLSLPrimitivesAttr>() ||
                                param->hasAttr<HLSLIndicesAttr>()) &&
@@ -3733,9 +3732,14 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
         base = castExpr->getSubExpr()->IgnoreParenLValueCasts();
       }
       base = base->IgnoreParenLValueCasts();
-      if (!collectMSOutDest(base, &copyBack.dest,
-                            /*allowWholeArray=*/true)) {
+      if (!collectMSOutDest(base, &copyBack.dest)) {
         emitError("unsupported mesh shader output argument", arg->getExprLoc());
+        msOutArgDiagnosed.back() = true;
+      } else if (copyBack.dest.indices.empty()) {
+        emitError("passing a whole mesh shader output array to a parameter "
+                  "without a 'vertices', 'primitives' or 'indices' qualifier "
+                  "is not supported",
+                  arg->getExprLoc());
         msOutArgDiagnosed.back() = true;
       } else {
         msOutCopyBacks.back() = std::move(copyBack);
@@ -9474,7 +9478,7 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
   }
 
   MSOutDest dest;
-  if (collectMSOutDest(base, &dest, /*allowWholeArray=*/false)) {
+  if (collectMSOutDest(base, &dest) && !dest.indices.empty()) {
     // Assigning to 'n' components of mesh out attribute/indices vector object.
     const QualType elemType = hlsl::GetHLSLVecElementType(lhs->getType());
     for (uint32_t i = 0; i < accessor.Count; ++i) {
@@ -9689,8 +9693,7 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
   return rhs;
 }
 
-bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest,
-                                    bool allowWholeArray) {
+bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest) {
   if (!spvContext.isMS() || !isMSOutputAccess(lhs))
     return false;
 
@@ -9699,7 +9702,7 @@ bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest,
   const Expr *base = collectArrayStructIndices(
       lhs->IgnoreParenLValueCasts(), /*rawIndex=*/false,
       /*rawIndices=*/nullptr, &dest->indices, &isMSOutAttribute);
-  if (!base || (!allowWholeArray && dest->indices.empty()))
+  if (!base)
     return false;
 
   if (isMSOutAttribute) {
@@ -9720,7 +9723,6 @@ bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest,
     }
   }
 
-  dest->wholeArray = dest->indices.empty();
   return dest->kind != MSOutDest::Kind::None;
 }
 
@@ -9728,22 +9730,6 @@ void SpirvEmitter::assignToMSOutDest(const MSOutDest &dest,
                                      SpirvInstruction *rhs,
                                      SpirvInstruction *vecComponent,
                                      SourceLocation loc) {
-  if (dest.wholeArray) {
-    const auto *arrayType =
-        astContext.getAsConstantArrayType(dest.decl->getType());
-    const auto elementType = arrayType->getElementType();
-    MSOutDest elementDest = dest;
-    elementDest.wholeArray = false;
-    for (uint32_t i = 0; i < arrayType->getSize().getZExtValue(); ++i) {
-      elementDest.indices = {spvBuilder.getConstantInt(
-          astContext.IntTy, llvm::APInt(32, i, true))};
-      auto *element =
-          spvBuilder.createCompositeExtract(elementType, rhs, {i}, loc);
-      assignToMSOutDest(elementDest, element, nullptr, loc);
-    }
-    return;
-  }
-
   auto indices = dest.indices;
   if (vecComponent)
     indices.push_back(vecComponent);
@@ -9774,7 +9760,7 @@ void SpirvEmitter::assignToMSOutDest(const MSOutDest &dest,
 SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
     const Expr *lhs, SpirvInstruction *rhs, SpirvInstruction *vecComponent) {
   MSOutDest dest;
-  if (!collectMSOutDest(lhs, &dest, /*allowWholeArray=*/false))
+  if (!collectMSOutDest(lhs, &dest) || dest.indices.empty())
     return nullptr;
 
   assignToMSOutDest(dest, rhs, vecComponent, lhs->getLocStart());

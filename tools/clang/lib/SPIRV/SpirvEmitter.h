@@ -469,10 +469,9 @@ private:
     } kind = Kind::None;
     const DeclaratorDecl *decl = nullptr;
     llvm::SmallVector<SpirvInstruction *, 4> indices;
-    bool wholeArray = false;
   };
 
-  bool collectMSOutDest(const Expr *lhs, MSOutDest *dest, bool allowWholeArray);
+  bool collectMSOutDest(const Expr *lhs, MSOutDest *dest);
   void assignToMSOutDest(const MSOutDest &dest, SpirvInstruction *rhs,
                          SpirvInstruction *vecComponent, SourceLocation loc);
 
