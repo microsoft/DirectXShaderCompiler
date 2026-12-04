@@ -114,9 +114,11 @@
 // CHECK: [[STATIC_VALUE:%[0-9]+]] = OpAccessChain %_ptr_Output_float %out_var_VALUE %int_0
 // CHECK-NEXT: OpStore [[STATIC_VALUE]] %float_10
 
+// INOUT-NOT: error:
 // INOUT: error: output arrays of a mesh shader can not be read from
 // INOUT-NOT: error:
 
+// MAT-NOT: error:
 // MAT: error: matrix element writes to mesh shader outputs are not supported
 // MAT-NOT: error:
 
