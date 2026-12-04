@@ -567,8 +567,8 @@ void DxilValueCache::ForgetValue(Value *V) {
 
   SmallVector<Value *, 16> Worklist;
   if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
-    // Blocks and terminators can have cached contents or successors even when
-    // not in Map.
+    // Even if not in Map, a block or terminator can have cached dependents
+    // (e.g., instructions in the block, or successor PHIs and reachability).
     Map.Erase(V);
     Worklist.push_back(V);
   } else if (isa<Instruction>(V)) {
