@@ -69,7 +69,7 @@ def main() -> None:
 
     tree = ET.parse(man_path)
     root = tree.getroot()
-    ns = {"e": "http://microsoft.com"}
+    ns = {"e": "http://schemas.microsoft.com/win/2004/08/events"}
 
     guard = f"_{sanitize_c_ident(base_name).upper()}_H_"
     lines = [
