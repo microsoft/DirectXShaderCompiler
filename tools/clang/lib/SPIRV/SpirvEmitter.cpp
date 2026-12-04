@@ -12497,8 +12497,11 @@ SpirvInstruction *SpirvEmitter::processIntrinsicLit(const CallExpr *callExpr) {
   const auto loc = callExpr->getExprLoc();
   const auto range = callExpr->getSourceRange();
   const QualType retType = callExpr->getType();
-  QualType elemType = astContext.FloatTy;
-  isVectorType(retType, &elemType);
+  QualType elemType = {};
+  if (!isVectorType(retType, &elemType) || !elemType->isFloatingType()) {
+    emitError("invalid argument type passed to lit intrinsic function", loc);
+    return nullptr;
+  }
   const QualType boolType = astContext.BoolTy;
   SpirvInstruction *zero = getValueZero(elemType);
   SpirvInstruction *one = getValueOne(elemType);
