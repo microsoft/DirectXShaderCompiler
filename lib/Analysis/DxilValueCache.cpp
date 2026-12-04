@@ -477,6 +477,8 @@ void DxilValueCache::WeakValueMap::Set(Value *Key, Value *V) {
   Map[Key].Set(Key, V);
 }
 
+bool DxilValueCache::WeakValueMap::Erase(Value *V) { return Map.erase(V); }
+
 // If there's a cached value, return it. Otherwise, return
 // the value itself.
 Value *DxilValueCache::TryGetCachedValue(Value *V) {
@@ -538,6 +540,62 @@ ConstantInt *DxilValueCache::GetConstInt(Value *V, DominatorTree *DT) {
 bool DxilValueCache::IsUnreachable(BasicBlock *BB, DominatorTree *DT) {
   ProcessValue(BB, DT);
   return IsUnreachable_(BB);
+}
+
+void DxilValueCache::ForgetTerminatorSuccessors(
+    TerminatorInst *Term, SmallVectorImpl<Value *> &Worklist) {
+  BasicBlock *BB = Term->getParent();
+  for (unsigned i = 0, e = Term->getNumSuccessors(); i != e; ++i) {
+    BasicBlock *Succ = Term->getSuccessor(i);
+    for (BasicBlock::iterator BI = Succ->begin(), BE = Succ->end(); BI != BE;
+         ++BI) {
+      PHINode *PN = dyn_cast<PHINode>(BI);
+      if (!PN)
+        break;
+      if (Map.Erase(PN))
+        Worklist.push_back(PN);
+    }
+    if (IsUnreachable_(Succ) || Succ->getUniquePredecessor() == BB)
+      if (Map.Erase(Succ))
+        Worklist.push_back(Succ);
+  }
+}
+
+void DxilValueCache::ForgetValue(Value *V) {
+  if (Map.Empty())
+    return;
+
+  SmallVector<Value *, 16> Worklist;
+  if (isa<Instruction>(V)) {
+    if (!Map.Erase(V))
+      return;
+    Worklist.push_back(V);
+  } else if (isa<BasicBlock>(V)) {
+    Map.Erase(V);
+    Worklist.push_back(V);
+  } else {
+    return;
+  }
+
+  while (!Worklist.empty()) {
+    Value *Curr = Worklist.pop_back_val();
+    if (Instruction *I = dyn_cast<Instruction>(Curr)) {
+      for (User *U : I->users())
+        if (Instruction *UI = dyn_cast<Instruction>(U))
+          if (Map.Erase(UI))
+            Worklist.push_back(UI);
+
+      if (TerminatorInst *Term = dyn_cast<TerminatorInst>(I))
+        ForgetTerminatorSuccessors(Term, Worklist);
+    } else if (BasicBlock *BB = dyn_cast<BasicBlock>(Curr)) {
+      for (Instruction &I : *BB)
+        if (Map.Erase(&I))
+          Worklist.push_back(&I);
+
+      if (TerminatorInst *Term = BB->getTerminator())
+        ForgetTerminatorSuccessors(Term, Worklist);
+    }
+  }
 }
 
 LLVM_DUMP_METHOD

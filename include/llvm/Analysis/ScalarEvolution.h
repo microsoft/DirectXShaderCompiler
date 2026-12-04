@@ -32,6 +32,7 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/DataTypes.h"
 #include <map>
+#include <memory> // HLSL Change
 
 namespace llvm {
   class APInt;
@@ -39,6 +40,7 @@ namespace llvm {
   class Constant;
   class ConstantInt;
   class DominatorTree;
+  struct DxilValueCache; // HLSL Change
   class Type;
   class ScalarEvolution;
   class DataLayout;
@@ -588,6 +590,7 @@ namespace llvm {
   public:
     static char ID; // Pass identification, replacement for typeid
     ScalarEvolution();
+    ~ScalarEvolution() override; // HLSL Change
 
     LLVMContext &getContext() const { return F->getContext(); }
 
@@ -856,7 +859,9 @@ namespace llvm {
     ///
     /// We don't have a way to invalidate per-loop dispositions. Clear and
     /// recompute is simpler.
-    void forgetLoopDispositions(const Loop *L) { LoopDispositions.clear(); }
+    // HLSL Change Begin
+    void forgetLoopDispositions(const Loop *L);
+    // HLSL Change End
 
     /// GetMinTrailingZeros - Determine the minimum number of zero bits that S
     /// is guaranteed to end in (at every loop iteration).  It is, at the same
@@ -1067,6 +1072,10 @@ namespace llvm {
     /// values that have been allocated. This is used by releaseMemory
     /// to locate them all and call their destructors.
     SCEVUnknown *FirstUnknown;
+
+    // HLSL Change Begin
+    std::unique_ptr<DxilValueCache> DVC;
+    // HLSL Change End
   };
 }
 

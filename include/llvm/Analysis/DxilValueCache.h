@@ -20,6 +20,7 @@ class DominatorTree;
 class Constant;
 class ConstantInt;
 class PHINode;
+class TerminatorInst;
 
 struct DxilValueCache : public FunctionPass {
   static char ID;
@@ -45,6 +46,8 @@ struct DxilValueCache : public FunctionPass {
     // Returns the cached value for V, or null, without computing anything.
     Value *Lookup(const Value *V) const;
     void Set(Value *Key, Value *V);
+    bool Erase(Value *V);
+    bool Empty() const { return Map.empty(); }
     bool Seen(Value *v);
     void SetSentinel(Value *V);
     void ResetUnknowns();
@@ -72,6 +75,8 @@ private:
   Value *ProcessAndSimplify_Switch(Instruction *I, DominatorTree *DT);
   Value *ProcessAndSimplify_Load(Instruction *LI, DominatorTree *DT);
   Value *SimplifyAndCacheResult(Instruction *I, DominatorTree *DT);
+  void ForgetTerminatorSuccessors(TerminatorInst *Term,
+                                  SmallVectorImpl<Value *> &Worklist);
 
 public:
   StringRef getPassName() const override;
@@ -87,6 +92,7 @@ public:
   ConstantInt *GetConstInt(Value *V, DominatorTree *DT = nullptr);
   void ResetUnknowns() { Map.ResetUnknowns(); }
   void ResetAll() { Map.ResetAll(); }
+  void ForgetValue(Value *V);
   bool IsUnreachable(BasicBlock *BB, DominatorTree *DT = nullptr);
   void SetShouldSkipCallback(bool (*Callback)(Value *V)) {
     ShouldSkipCallback = Callback;
