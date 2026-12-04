@@ -565,16 +565,15 @@ void DxilValueCache::ForgetValue(Value *V) {
   if (Map.Empty())
     return;
 
-  // Non-terminator instructions that are not in Map cannot have cached
-  // dependents, so return early. BasicBlocks may contain cached instructions
-  // without being in Map themselves, and TerminatorInsts may be newly created
-  // or evicted by ResetUnknowns() while successor PHINodes or reachability
-  // entries remain cached, so always process them.
   SmallVector<Value *, 16> Worklist;
   if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
+    // Blocks and terminators can have cached contents or successors even when
+    // not in Map.
     Map.Erase(V);
     Worklist.push_back(V);
   } else if (isa<Instruction>(V)) {
+    // Non-terminator instructions that are not in Map cannot have cached
+    // dependents, so return early.
     if (!Map.Erase(V))
       return;
     Worklist.push_back(V);
