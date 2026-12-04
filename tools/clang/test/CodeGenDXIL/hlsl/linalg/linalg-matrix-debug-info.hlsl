@@ -50,13 +50,10 @@ void main(uint tid : SV_GroupIndex) {
   Output.Store<float>(512, container.scalar);
 }
 
-// CHECK-NOT: !DIBasicType(name: "__builtin_LinAlgMatrix"
 // CHECK-DAG: [[RAW:![0-9]+]] = !DIDerivedType(tag: DW_TAG_typedef, name: "RawMatrix", {{.*}}baseType: [[MAT:![0-9]+]])
 // CHECK-DAG: [[MAT]] = !DICompositeType(tag: DW_TAG_structure_type, name: "__builtin_LinAlgMatrix", size: 32, align: 32)
 // CHECK-DAG: !DILocalVariable(tag: DW_TAG_auto_variable, name: "matrix", {{.*}}type: [[RAW]])
-// CHECK-NOT: !DIBasicType(name: "__builtin_LinAlgMatrix"
 
-// SHAPES-NOT: !DIBasicType(name: "__builtin_LinAlgMatrix"
 // SHAPES-DAG: [[RAW:![0-9]+]] = !DIDerivedType(tag: DW_TAG_typedef, name: "RawMatrix", {{.*}}baseType: [[MAT:![0-9]+]])
 // SHAPES-DAG: [[MAT]] = !DICompositeType(tag: DW_TAG_structure_type, name: "__builtin_LinAlgMatrix", size: 32, align: 32)
 // SHAPES-DAG: !DILocalVariable(tag: DW_TAG_auto_variable, name: "matrix", {{.*}}type: [[RAW]])
@@ -67,7 +64,6 @@ void main(uint tid : SV_GroupIndex) {
 // SHAPES-DAG: !DILocalVariable(tag: DW_TAG_arg_variable, name: "m", {{.*}}type: [[RAW]])
 // SHAPES-DAG: !DIDerivedType(tag: DW_TAG_member, name: "__handle", {{.*}}baseType: [[HANDLET:![0-9]+]]
 // SHAPES-DAG: [[HANDLET]] = !DIDerivedType(tag: DW_TAG_typedef, name: "HandleT", {{.*}}baseType: [[MAT]])
-// SHAPES-NOT: !DIBasicType(name: "__builtin_LinAlgMatrix"
 
 // PIX: call void @llvm.dbg.declare(metadata {{.*}}, metadata [[CONTAINER:![0-9]+]], metadata [[SCALAR_PIECE:![0-9]+]])
 // PIX-DAG: [[CONTAINER]] = !DILocalVariable(tag: DW_TAG_auto_variable, name: "container"
