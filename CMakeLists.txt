@@ -452,6 +452,15 @@ include(HandleLLVMOptions)
 # Verify that we can find a Python 3 interpreter and force cmake to use it.
 find_package(Python3 REQUIRED)
 
+if(WIN32)
+  find_program(MC_EXECUTABLE mc.exe)
+  if(MC_EXECUTABLE)
+    set(MC_COMMAND ${MC_EXECUTABLE})
+  else()
+    set(MC_COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/utils/hct/mc_emu.py)
+  endif()
+endif()
+
 ######
 # LLVMBuild Integration
 #
