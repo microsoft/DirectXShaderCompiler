@@ -140,8 +140,6 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Reject root signatures with invalid shader visibility values.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
-- Fixed a compile-time regression in `ScalarEvolution` when evaluating loop exit
-  counts [#9192](https://github.com/microsoft/DirectXShaderCompiler/issues/9192).
 
 ### Upcoming Preview Release
 
