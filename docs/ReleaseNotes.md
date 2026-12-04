@@ -45,6 +45,22 @@ The included licenses apply to the following files:
 - Partial writes, compound assignments and increments of a `RWBuffer` or
   `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
   coordinate and sample once, so side effects in them happen once.
+- Fixed SPIR-V mesh output writes through parenthesized expressions and
+  scalar-splat swizzle assignments.
+- Matrix element swizzle writes (such as `._m01`) to SPIR-V mesh shader outputs
+  now report an error instead of being silently dropped.
+- SPIR-V mesh shaders correctly write outputs passed as `out` arguments,
+  including size-one vectors and matrices and side-effecting indices, and
+  diagnose mesh outputs passed to `inout` parameters or whole output arrays
+  passed without an `out vertices`, `out primitives`, or `out indices` parameter.
+- Fixed mesh shader output writes through a multi-component swizzle evaluating
+  the index expression more than once.
+- Fixed SPIR-V mesh shader writes to `float1` output components and argument
+  handling for static members accessed through mesh outputs.
+- SPIR-V mesh shaders correctly invert only Y when writing position components
+  with `-fvk-invert-y`.
+- SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
+  integer storage.
 
 Place release notes for the upcoming release below this line and remove this
 line upon naming the release. Refer to previous for appropriate section names.

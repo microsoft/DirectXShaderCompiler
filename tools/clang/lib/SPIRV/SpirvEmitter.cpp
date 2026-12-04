@@ -29,6 +29,7 @@
 #include "clang/SPIRV/String.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/APInt.h"
+#include "llvm/ADT/Optional.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Casting.h"
@@ -1379,6 +1380,47 @@ SpirvInstruction *SpirvEmitter::doExprEnsuringRValue(const Expr *E,
   if (I->isRValue())
     return I;
   return spvBuilder.createLoad(E->getType(), I, location, range);
+}
+
+static bool isMSOutputAccess(const Expr *expr,
+                             bool *viaMatrixElement = nullptr) {
+  expr = expr->IgnoreParenLValueCasts();
+  if (const auto *castExpr = dyn_cast<CastExpr>(expr))
+    if (castExpr->getCastKind() == CK_NoOp ||
+        castExpr->getCastKind() == CK_UncheckedDerivedToBase ||
+        castExpr->getCastKind() == CK_HLSLDerivedToBase ||
+        castExpr->getCastKind() == CK_HLSLVectorToScalarCast ||
+        castExpr->getCastKind() == CK_HLSLMatrixToScalarCast ||
+        (castExpr->getCastKind() == CK_HLSLVectorSplat &&
+         hlsl::GetHLSLVecSize(castExpr->getType()) == 1))
+      return isMSOutputAccess(castExpr->getSubExpr(), viaMatrixElement);
+  if (const auto *member = dyn_cast<MemberExpr>(expr)) {
+    if (const auto *decl = dyn_cast<VarDecl>(member->getMemberDecl()))
+      if (decl->isStaticDataMember())
+        return false;
+    return isMSOutputAccess(member->getBase(), viaMatrixElement);
+  }
+  if (const auto *subscript = dyn_cast<ArraySubscriptExpr>(expr))
+    return isMSOutputAccess(subscript->getBase(), viaMatrixElement);
+  if (const auto *swizzle = dyn_cast<HLSLVectorElementExpr>(expr))
+    return isMSOutputAccess(swizzle->getBase(), viaMatrixElement);
+  if (const auto *swizzle = dyn_cast<ExtMatrixElementExpr>(expr)) {
+    const bool result = isMSOutputAccess(swizzle->getBase(), viaMatrixElement);
+    if (result && viaMatrixElement)
+      *viaMatrixElement = true;
+    return result;
+  }
+  if (const auto *call = dyn_cast<CXXOperatorCallExpr>(expr))
+    if (call->getOperator() == OO_Subscript)
+      return isMSOutputAccess(call->getArg(0), viaMatrixElement);
+  if (const auto *ref = dyn_cast<DeclRefExpr>(expr)) {
+    const auto *decl = ref->getDecl();
+    return decl->hasAttr<HLSLOutAttr>() &&
+           (decl->hasAttr<HLSLVerticesAttr>() ||
+            decl->hasAttr<HLSLPrimitivesAttr>() ||
+            decl->hasAttr<HLSLIndicesAttr>());
+  }
+  return false;
 }
 
 SpirvInstruction *SpirvEmitter::loadIfGLValue(const Expr *expr,
@@ -3487,6 +3529,12 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
   llvm::SmallVector<SpirvInstruction *, 4> vars; // Variables for function call
   llvm::SmallVector<bool, 4> isTempVar;          // Temporary variable or not
   llvm::SmallVector<SpirvInstruction *, 4> args; // Evaluated arguments
+  struct MSOutCopyBack {
+    MSOutDest dest;
+    hlsl::VectorMemberAccessPositions accessor = {};
+  };
+  llvm::SmallVector<llvm::Optional<MSOutCopyBack>, 4> msOutCopyBacks;
+  llvm::SmallVector<bool, 4> msOutArgDiagnosed;
 
   if (const auto *memberCall = dyn_cast<CXXMemberCallExpr>(callExpr)) {
     const auto *memberFn = cast<CXXMethodDecl>(memberCall->getCalleeDecl());
@@ -3547,6 +3595,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
     // object. Use the evaluated argument.
     vars.push_back(args.back());
     isTempVar.push_back(false);
+    msOutCopyBacks.push_back(llvm::None);
+    msOutArgDiagnosed.push_back(false);
   }
 
   // Evaluate parameters
@@ -3636,7 +3686,66 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
                                              arg->getLocStart());
     }
 
-    auto *argInst = doExpr(arg);
+    // Unqualified 'out' element arguments use a temporary and are written
+    // back after the call. Mesh-qualified 'out' parameters write directly
+    // to Output variables. Whole-array copy-back and 'inout' reads are
+    // diagnosed below.
+    const bool isMSOutParam = (param->hasAttr<HLSLVerticesAttr>() ||
+                               param->hasAttr<HLSLPrimitivesAttr>() ||
+                               param->hasAttr<HLSLIndicesAttr>()) &&
+                              !param->hasAttr<HLSLInOutAttr>();
+    bool isMSOutMatrixElement = false;
+    const bool isMSOutArg = spvContext.isMS() && !isMSOutParam &&
+                            canActAsOutParmVar(param) &&
+                            isMSOutputAccess(arg, &isMSOutMatrixElement);
+    const bool isInMSOutArg = isMSOutArg && (param->hasAttr<HLSLInOutAttr>() ||
+                                             param->hasAttr<HLSLInAttr>());
+    // Keep lowering after diagnostics so enclosing expressions retain a value.
+    msOutCopyBacks.push_back(llvm::None);
+    msOutArgDiagnosed.push_back(false);
+    if (isInMSOutArg) {
+      emitError("output arrays of a mesh shader can not be read from",
+                arg->getExprLoc());
+      msOutArgDiagnosed.back() = true;
+    } else if (isMSOutArg && isMSOutMatrixElement) {
+      emitError(
+          "matrix element writes to mesh shader outputs are not supported",
+          arg->getExprLoc());
+      msOutArgDiagnosed.back() = true;
+    } else if (isMSOutArg) {
+      MSOutCopyBack copyBack;
+      const Expr *base = arg->IgnoreParens();
+      if (const auto *castExpr = dyn_cast<CastExpr>(base))
+        if (castExpr->getCastKind() == CK_HLSLVectorToScalarCast ||
+            castExpr->getCastKind() == CK_HLSLMatrixToScalarCast)
+          base = castExpr->getSubExpr()->IgnoreParens();
+      // Scalar swizzle chains can have size-one splats between the swizzles.
+      while (const auto *swizzle = dyn_cast<HLSLVectorElementExpr>(base)) {
+        condenseVectorElementExpr(swizzle, &base, &copyBack.accessor);
+        if (!hlsl::IsHLSLVecType(base->getType()) ||
+            hlsl::GetHLSLVecSize(base->getType()) != 1)
+          break;
+        copyBack.accessor.Count = 0;
+        const auto *castExpr = dyn_cast<CastExpr>(base);
+        if (!castExpr || castExpr->getCastKind() != CK_HLSLVectorSplat)
+          break;
+        base = castExpr->getSubExpr()->IgnoreParenLValueCasts();
+      }
+      base = base->IgnoreParenLValueCasts();
+      if (!collectMSOutDest(base, &copyBack.dest)) {
+        emitError("unsupported mesh shader output argument", arg->getExprLoc());
+        msOutArgDiagnosed.back() = true;
+      } else if (copyBack.dest.indices.empty()) {
+        emitError("passing a whole mesh shader output array to a parameter "
+                  "without a 'vertices', 'primitives' or 'indices' qualifier "
+                  "is not supported",
+                  arg->getExprLoc());
+        msOutArgDiagnosed.back() = true;
+      } else {
+        msOutCopyBacks.back() = std::move(copyBack);
+      }
+    }
+    auto *argInst = msOutCopyBacks.back() ? nullptr : doExpr(arg);
 
     bool isArgGlobalVarWithResourceType =
         argInfo && argInfo->getStorageClass() != spv::StorageClass::Function &&
@@ -3652,7 +3761,7 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
     // resolved by legalization.
     if ((argInfo || (argInst && !argInst->isRValue())) &&
         canActAsOutParmVar(param) && !isArgGlobalVarWithResourceType &&
-        paramTypeMatchesArgType(paramType, arg->getType())) {
+        !isMSOutArg && paramTypeMatchesArgType(paramType, arg->getType())) {
       // Based on SPIR-V spec, function parameter must be always Function
       // scope. In addition, we must pass memory object declaration argument
       // to function. If we pass an argument that is not function scope
@@ -3686,6 +3795,10 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
 
       // Update counter variable associated with function parameters
       tryToAssignCounterVar(param, arg);
+
+      // An 'out' parameter does not read the mesh shader output it writes.
+      if (isMSOutArg)
+        continue;
 
       // Manually load the argument here
       auto *rhsVal = loadIfGLValue(arg, args.back());
@@ -3721,6 +3834,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
 
   assert(vars.size() == isTempVar.size());
   assert(vars.size() == args.size());
+  assert(vars.size() == msOutCopyBacks.size());
+  assert(vars.size() == msOutArgDiagnosed.size());
 
   // Push the callee into the work queue if it is not there.
   addFunctionToWorkQueue(spvContext.getCurrentShaderModelKind(), callee,
@@ -3753,8 +3868,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
       const uint32_t argIndex = i + isOperatorOverloading;
 
       const auto *arg = callExpr->getArg(argIndex);
-      SpirvInstruction *value =
-          spvBuilder.createLoad(paramType, vars[index], arg->getLocStart());
+      SpirvInstruction *value = spvBuilder.createLoad(
+          paramType.getNonReferenceType(), vars[index], arg->getLocStart());
 
       // Now we want to assign 'value' to arg. But first, in rare cases when
       // using 'out' or 'inout' where the parameter and argument have a type
@@ -3775,7 +3890,30 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
         }
       }
 
-      processAssignment(arg, value, false, args[index]);
+      if (msOutCopyBacks[index]) {
+        const auto &copyBack = *msOutCopyBacks[index];
+        const auto &accessor = copyBack.accessor;
+        const auto loc = arg->getLocStart();
+        if (accessor.Count == 0) {
+          assignToMSOutDest(copyBack.dest, value, nullptr, loc);
+        } else {
+          for (uint32_t component = 0; component < accessor.Count;
+               ++component) {
+            uint32_t position;
+            accessor.GetPosition(component, &position);
+            auto *element = value;
+            if (accessor.Count > 1)
+              element = spvBuilder.createCompositeExtract(
+                  hlsl::GetHLSLVecElementType(arg->getType()), value,
+                  {component}, loc);
+            auto *vecComponent = spvBuilder.getConstantInt(
+                astContext.UnsignedIntTy, llvm::APInt(32, position));
+            assignToMSOutDest(copyBack.dest, element, vecComponent, loc);
+          }
+        }
+      } else if (!msOutArgDiagnosed[index]) {
+        processAssignment(arg, value, false, args[index]);
+      }
     }
   }
 
@@ -7963,15 +8101,26 @@ SpirvInstruction *
 SpirvEmitter::processAssignment(const Expr *lhs, SpirvInstruction *rhs,
                                 const bool isCompoundAssignment,
                                 SpirvInstruction *lhsPtr, SourceRange range) {
+  if (!rhs)
+    return nullptr;
+
   lhs = lhs->IgnoreParenNoopCasts(astContext);
+
+  bool isMSOutMatrixElement = false;
+  if (spvContext.isMS() && isMSOutputAccess(lhs, &isMSOutMatrixElement) &&
+      isMSOutMatrixElement) {
+    emitError("matrix element writes to mesh shader outputs are not supported",
+              lhs->getExprLoc());
+    return rhs;
+  }
 
   // Assigning to vector swizzling should be handled differently.
   if (SpirvInstruction *result = tryToAssignToVectorElements(lhs, rhs, range))
     return result;
 
   // Assigning to matrix swizzling should be handled differently.
-  if (SpirvInstruction *result = tryToAssignToMatrixElements(lhs, rhs, range))
-    return result;
+  if (isa<ExtMatrixElementExpr>(lhs))
+    return tryToAssignToMatrixElements(lhs, rhs, range);
 
   // Assigning to a RWBuffer/RWTexture should be handled differently.
   if (SpirvInstruction *result =
@@ -9302,8 +9451,11 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
       return rhs; // TODO: incorrect for compound assignments
 
     // Assigning to one component of mesh out attribute/indices vector object.
-    SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
-        astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
+    SpirvInstruction *vecComponent =
+        baseSize == 1
+            ? nullptr
+            : spvBuilder.getConstantInt(astContext.UnsignedIntTy,
+                                        llvm::APInt(32, accessor.Swz0));
     if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
       return rhs;
     // Nothing special needs to be done for normal vector components.
@@ -9325,23 +9477,19 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
     return processAssignment(base, rhs, false, nullptr, range);
   }
 
-  if (tryToAssignToMSOutAttrsOrIndices(base, rhs, /*vecComponent=*/nullptr,
-                                       /*noWriteBack=*/true)) {
+  MSOutDest dest;
+  if (collectMSOutDest(base, &dest) && !dest.indices.empty()) {
     // Assigning to 'n' components of mesh out attribute/indices vector object.
-    const QualType elemType =
-        hlsl::GetHLSLVecElementType(rhs->getAstResultType());
-    uint32_t i = 0;
-    for (; i < accessor.Count; ++i) {
+    const QualType elemType = hlsl::GetHLSLVecElementType(lhs->getType());
+    for (uint32_t i = 0; i < accessor.Count; ++i) {
       auto *rhsElem = spvBuilder.createCompositeExtract(elemType, rhs, {i},
                                                         lhs->getLocStart());
       uint32_t position;
       accessor.GetPosition(i, &position);
       SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
           astContext.UnsignedIntTy, llvm::APInt(32, position));
-      if (!tryToAssignToMSOutAttrsOrIndices(base, rhsElem, vecComponent))
-        break;
+      assignToMSOutDest(dest, rhsElem, vecComponent, lhs->getLocStart());
     }
-    assert(i == accessor.Count);
     return rhs;
   }
 
@@ -9545,65 +9693,54 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
   return rhs;
 }
 
-SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
-    const Expr *lhs, SpirvInstruction *rhs, SpirvInstruction *vecComponent,
-    bool noWriteBack) {
-  // Early exit for non-mesh shaders.
-  if (!spvContext.isMS())
-    return nullptr;
+bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest) {
+  if (!spvContext.isMS() || !isMSOutputAccess(lhs))
+    return false;
 
-  llvm::SmallVector<SpirvInstruction *, 4> indices;
   bool isMSOutAttribute = false;
-  bool isMSOutAttributeBlock = false;
-  bool isMSOutIndices = false;
 
-  const Expr *base = collectArrayStructIndices(lhs, /*rawIndex*/ false,
-                                               /*rawIndices*/ nullptr, &indices,
-                                               &isMSOutAttribute);
-  // Expecting at least one array index - early exit.
-  if (!base || indices.empty())
-    return nullptr;
+  const Expr *base = collectArrayStructIndices(
+      lhs->IgnoreParenLValueCasts(), /*rawIndex=*/false,
+      /*rawIndices=*/nullptr, &dest->indices, &isMSOutAttribute);
+  if (!base)
+    return false;
 
-  const DeclaratorDecl *varDecl = nullptr;
   if (isMSOutAttribute) {
     const MemberExpr *memberExpr = dyn_cast<MemberExpr>(base);
     assert(memberExpr);
-    varDecl = cast<DeclaratorDecl>(memberExpr->getMemberDecl());
+    dest->decl = cast<DeclaratorDecl>(memberExpr->getMemberDecl());
+    dest->kind = MSOutDest::Kind::Attribute;
   } else {
     if (const auto *arg = dyn_cast<DeclRefExpr>(base)) {
-      if ((varDecl = dyn_cast<DeclaratorDecl>(arg->getDecl()))) {
-        if (varDecl->hasAttr<HLSLIndicesAttr>()) {
-          isMSOutIndices = true;
-        } else if (varDecl->hasAttr<HLSLVerticesAttr>() ||
-                   varDecl->hasAttr<HLSLPrimitivesAttr>()) {
-          isMSOutAttributeBlock = true;
+      if ((dest->decl = dyn_cast<DeclaratorDecl>(arg->getDecl()))) {
+        if (dest->decl->hasAttr<HLSLIndicesAttr>()) {
+          dest->kind = MSOutDest::Kind::Indices;
+        } else if (dest->decl->hasAttr<HLSLVerticesAttr>() ||
+                   dest->decl->hasAttr<HLSLPrimitivesAttr>()) {
+          dest->kind = MSOutDest::Kind::AttributeBlock;
         }
       }
     }
   }
 
-  // Return if no out attribute or indices object found.
-  if (!(isMSOutAttribute || isMSOutAttributeBlock || isMSOutIndices)) {
-    return nullptr;
-  }
+  return dest->kind != MSOutDest::Kind::None;
+}
 
-  // For noWriteBack, return without generating write instructions.
-  if (noWriteBack) {
-    return rhs;
-  }
-
-  // Add vecComponent to indices.
-  if (vecComponent) {
+void SpirvEmitter::assignToMSOutDest(const MSOutDest &dest,
+                                     SpirvInstruction *rhs,
+                                     SpirvInstruction *vecComponent,
+                                     SourceLocation loc) {
+  auto indices = dest.indices;
+  if (vecComponent)
     indices.push_back(vecComponent);
-  }
 
-  if (isMSOutAttribute) {
-    assignToMSOutAttribute(varDecl, rhs, indices);
-  } else if (isMSOutIndices) {
-    assignToMSOutIndices(varDecl, rhs, indices);
+  if (dest.kind == MSOutDest::Kind::Attribute) {
+    assignToMSOutAttribute(dest.decl, rhs, indices);
+  } else if (dest.kind == MSOutDest::Kind::Indices) {
+    assignToMSOutIndices(dest.decl, rhs, indices);
   } else {
-    assert(isMSOutAttributeBlock);
-    QualType type = varDecl->getType();
+    assert(dest.kind == MSOutDest::Kind::AttributeBlock);
+    QualType type = dest.decl->getType();
     assert(isa<ConstantArrayType>(type));
     type = astContext.getAsConstantArrayType(type)->getElementType();
     assert(type->isStructureType());
@@ -9614,10 +9751,19 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
       const auto fieldType = field->getType();
       SpirvInstruction *subValue = spvBuilder.createCompositeExtract(
           fieldType, rhs, {getNumBaseClasses(type) + field->getFieldIndex()},
-          lhs->getLocStart());
+          loc);
       assignToMSOutAttribute(field, subValue, indices);
     }
   }
+}
+
+SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
+    const Expr *lhs, SpirvInstruction *rhs, SpirvInstruction *vecComponent) {
+  MSOutDest dest;
+  if (!collectMSOutDest(lhs, &dest) || dest.indices.empty())
+    return nullptr;
+
+  assignToMSOutDest(dest, rhs, vecComponent, lhs->getLocStart());
 
   // TODO: OK, this return value is incorrect for compound assignments, for
   // which cases we should return lvalues. Should at least emit errors if
@@ -9651,16 +9797,33 @@ void SpirvEmitter::assignToMSOutAttribute(
   // All other attribute writes are handled below.
   auto *varInstr = declIdMapper.getStageVarInstruction(decl);
   QualType valueType = value->getAstResultType();
-  if (valueType->isBooleanType() &&
+  if (isBoolOrVecOfBoolType(valueType) &&
       semanticInfo.getKind() != hlsl::Semantic::Kind::CullPrimitive) {
     // Externally visible variables are changed to uint, so we need to cast the
     // value to uint.
-    value = castToInt(value, valueType, astContext.UnsignedIntTy, loc);
-    valueType = astContext.UnsignedIntTy;
+    uint32_t size = 1;
+    isVectorType(valueType, nullptr, &size);
+    auto storageType =
+        size == 1 ? astContext.UnsignedIntTy
+                  : astContext.getExtVectorType(astContext.UnsignedIntTy, size);
+    value = castToInt(value, valueType, storageType, loc);
+    valueType = storageType;
   }
   varInstr = spvBuilder.createAccessChain(valueType, varInstr, indices, loc);
-  if (semanticInfo.semantic->GetKind() == hlsl::Semantic::Kind::Position)
-    value = invertYIfRequested(value, semanticInfo.loc);
+  if (semanticInfo.semantic->GetKind() == hlsl::Semantic::Kind::Position) {
+    if (spirvOptions.invertY && vecComponent) {
+      auto *isY = spvBuilder.createBinaryOp(
+          spv::Op::OpIEqual, astContext.BoolTy, vecComponent,
+          spvBuilder.getConstantInt(astContext.UnsignedIntTy,
+                                    llvm::APInt(32, 1)),
+          loc);
+      auto *negated =
+          spvBuilder.createUnaryOp(spv::Op::OpFNegate, valueType, value, loc);
+      value = spvBuilder.createSelect(valueType, isY, negated, value, loc);
+    } else {
+      value = invertYIfRequested(value, semanticInfo.loc);
+    }
+  }
 
   spvBuilder.createStore(varInstr, value, loc);
 }
@@ -9976,6 +10139,8 @@ const Expr *SpirvEmitter::collectArrayStructIndices(
     llvm::SmallVectorImpl<SpirvInstruction *> *indices, bool *isMSOutAttribute,
     bool *isNointerp) {
   assert((rawIndex && rawIndices) || (!rawIndex && indices));
+
+  expr = expr->IgnoreParens();
 
   if (const auto *indexing = dyn_cast<MemberExpr>(expr)) {
     // First check whether this is referring to a static member. If it is, we
