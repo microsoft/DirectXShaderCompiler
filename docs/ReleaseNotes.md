@@ -20,6 +20,9 @@ The included licenses apply to the following files:
 
 ### Upcoming Release
 
+Place release notes for the upcoming release below this line and remove this
+line upon naming the release. Refer to previous for appropriate section names.
+
 #### Breaking Changes
 
 - On non-Windows platforms, DXC's Windows API types (`BOOL`, `LONG`, and
@@ -27,16 +30,13 @@ The included licenses apply to the following files:
   compatibility with older DXC releases and requires applications to rebuild
   with matching DXC headers and libraries and update any FFI declarations.
 
+#### HLSL Language
+
+- Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
+  ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
+
 #### SPIR-V
 
-- Fixed stencil export execution modes and invalid resource values in non-void
-  function fallthrough blocks to satisfy newer SPIR-V validation.
-- Updated SPIR-V validation rejects structs containing `RayQuery` members.
-- Added `-fvk-resource-heap-stride` and `-fvk-sampler-heap-stride`, which
-  override the computed `ArrayStrideIdEXT` of the resource and sampler
-  descriptor heaps with a literal `ArrayStride`. The value must be a power of
-  two in `[8, 256]`. Both flags require `-spirv` and
-  `-fspv-use-descriptor-heap` and are rejected otherwise.
 - `SV_CullPrimitive` as a pixel shader input is now replaced with 0, matching
   DXIL, instead of producing invalid SPIR-V.
 - Fixed invalid SPIR-V for single-component writes through
@@ -46,8 +46,26 @@ The included licenses apply to the following files:
   `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
   coordinate and sample once, so side effects in them happen once.
 
-Place release notes for the upcoming release below this line and remove this
-line upon naming the release. Refer to previous for appropriate section names.
+#### Bug Fixes
+
+- Fixed the texels that SPIR-V `Gather` methods select when given four constant
+  offsets [#9031](https://github.com/microsoft/DirectXShaderCompiler/issues/9031).
+- Fixed incorrect shader results caused by stale overflow, exactness, and
+  fast-math flags after merging equivalent code from both sides of a branch.
+- Reject root signatures with invalid shader visibility values.
+- SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
+  multiple rows and columns, which led to a validation failure.
+
+### Upcoming Preview Release
+
+These changes apply to experimental preview shader models only and will not be
+part of the next non-preview release.
+
+#### Experimental Shader Model 6.11
+
+- Added experimental Shader Model 6.11 target profiles.
+
+### Version 1.10.2611
 
 #### Shader Model 6.10
 
@@ -55,7 +73,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   LinAlg Matrix, WaveGroup Index and Count, DebugBreak, Clustered Geometry, and
   Triangle Object Positions.
 - Allowed DXIL `insertvalue` instructions starting with Shader Model 6.10,
-  enabling unoptimized DXIL that constructs aggregate values to be valid in cases that previously were not.
+  enabling unoptimized DXIL that constructs aggregate values to be valid in cases
+  that previously were not.
 - Removed work graph support from Shader Model 6.10, and DXIL 1.10
   [microsoft/hlsl-specs#915](https://github.com/microsoft/hlsl-specs/issues/915).
 - Fixed the set of numeric types allowed in LinAlg matrix intrinsics
@@ -101,8 +120,6 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fix HLSL 202x conforming literals false-positive warning for hex literal
   signedness
   ([#7864](https://github.com/microsoft/DirectXShaderCompiler/issues/7864)).
-- Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
-  ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
 
 #### SPIR-V
 
@@ -115,6 +132,14 @@ line upon naming the release. Refer to previous for appropriate section names.
   `-fspv-extension=SPV_KHR_ray_query`, `SPV_KHR_ray_tracing` or
   `SPV_NV_ray_tracing` so the resource heap stride covers acceleration structure
   descriptors; otherwise compilation fails.
+- Added `-fvk-resource-heap-stride` and `-fvk-sampler-heap-stride`, which
+  override the computed `ArrayStrideIdEXT` of the resource and sampler
+  descriptor heaps with a literal `ArrayStride`. The value must be a power of
+  two in `[8, 256]`. Both flags require `-spirv` and
+  `-fspv-use-descriptor-heap` and are rejected otherwise.
+- Fixed stencil export execution modes and invalid resource values in non-void
+  function fallthrough blocks to satisfy newer SPIR-V validation.
+- Updated SPIR-V validation rejects structs containing `RayQuery` members.
 
 #### Bug Fixes
 
@@ -129,26 +154,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed members following a merged bitfield reading the wrong value when a
   struct is flat-converted
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
-- Fixed the texels that SPIR-V `Gather` methods select when given four constant
-  offsets [#9031](https://github.com/microsoft/DirectXShaderCompiler/issues/9031).
 - Fixed incorrect shader results caused by stale overflow and exactness flags
   after bit-tracking dead code elimination.
 - Fixed an optimizer miscompile where selects of bitwise-not values guarded by
   signed less-than or unsigned compares were treated as a signed minimum.
-- Fixed incorrect shader results caused by stale overflow, exactness, and
-  fast-math flags after merging equivalent code from both sides of a branch.
-- Reject root signatures with invalid shader visibility values.
-- SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
-  multiple rows and columns, which led to a validation failure.
-
-### Upcoming Preview Release
-
-These changes apply to experimental preview shader models only and will not be
-part of the next non-preview release.
-
-#### Experimental Shader Model 6.11
-
-- Added experimental Shader Model 6.11 target profiles.
 
 ### Version 1.9.2609
 
