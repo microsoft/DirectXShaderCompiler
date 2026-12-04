@@ -16,6 +16,11 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "gtest/gtest.h"
+// HLSL Change Begin
+#include "llvm/AsmParser/Parser.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/Support/SourceMgr.h"
+// HLSL Change End
 
 namespace llvm {
 namespace {
@@ -229,6 +234,403 @@ TEST_F(ScalarEvolutionsTest, SCEVMultiplyAddRecs) {
   Sum.push_back(SE.getMulExpr(SE.getConstant(Ty, 70), A[4], B[4]));
   EXPECT_EQ(Product->getOperand(8), SE.getAddExpr(Sum));
 }
+
+// HLSL Change Begin
+class ScalarEvolutionsDVCInvalidationTest : public testing::Test {
+protected:
+  LLVMContext Ctx;
+
+  static Instruction *findInstruction(Function &F, StringRef Name) {
+    for (Instruction &I : inst_range(F))
+      if (I.getName() == Name)
+        return &I;
+    return nullptr;
+  }
+
+  static BasicBlock *findBlock(Function &F, StringRef Name) {
+    for (BasicBlock &BB : F)
+      if (BB.getName() == Name)
+        return &BB;
+    return nullptr;
+  }
+
+  // The legacy PassManager releases DominatorTree and LoopInfo as soon as
+  // ScalarEvolution::runOnFunction returns, so loop trip-count queries must run
+  // inside a pass requiring both LoopInfoWrapperPass and ScalarEvolution.
+  template <typename CallbackT>
+  void runWithSE(const char *IR, CallbackT Callback) {
+    SMDiagnostic Error;
+    std::unique_ptr<Module> M = parseAssemblyString(IR, Error, Ctx);
+    ASSERT_NE(M.get(), nullptr);
+
+    PassRegistry &Registry = *PassRegistry::getPassRegistry();
+    initializeLoopInfoWrapperPassPass(Registry);
+    initializeScalarEvolutionPass(Registry);
+
+    static char ID = 0;
+    struct TestPass : public FunctionPass {
+      CallbackT Callback;
+      explicit TestPass(CallbackT CB) : FunctionPass(ID), Callback(CB) {}
+      void getAnalysisUsage(AnalysisUsage &AU) const override {
+        AU.setPreservesAll();
+        AU.addRequired<LoopInfoWrapperPass>();
+        AU.addRequired<ScalarEvolution>();
+      }
+      bool runOnFunction(Function &F) override {
+        Callback(F, getAnalysis<LoopInfoWrapperPass>().getLoopInfo(),
+                 getAnalysis<ScalarEvolution>());
+        return false;
+      }
+    };
+
+    legacy::PassManager PM;
+    PM.add(new TestPass(Callback));
+    PM.run(*M);
+  }
+};
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest, ForgetValueInvalidatesDVC) {
+  const char *IR = R"(
+define void @f(i32 %unknown) {
+entry:
+  br i1 true, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %limit = phi i32 [ 4, %then ], [ %unknown, %else ]
+  br label %loop1
+
+loop1:
+  %i1 = phi i32 [ 0, %merge ], [ %i1.next, %loop1 ]
+  %i1.next = add i32 %i1, 1
+  %cond1 = icmp eq i32 %i1.next, %limit
+  br i1 %cond1, label %loop2, label %loop1
+
+loop2:
+  %i2 = phi i32 [ 0, %loop1 ], [ %i2.next, %loop2 ]
+  %i2.next = add i32 %i2, 1
+  %cond2 = icmp eq i32 %i2.next, %limit
+  br i1 %cond2, label %exit, label %loop2
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    PHINode *Limit = cast<PHINode>(findInstruction(F, "limit"));
+    BasicBlock *Loop1BB = findBlock(F, "loop1");
+    BasicBlock *Loop2BB = findBlock(F, "loop2");
+    ASSERT_NE(Limit, nullptr);
+    ASSERT_NE(Loop1BB, nullptr);
+    ASSERT_NE(Loop2BB, nullptr);
+
+    Loop *L1 = LI.getLoopFor(Loop1BB);
+    Loop *L2 = LI.getLoopFor(Loop2BB);
+    ASSERT_NE(L1, nullptr);
+    ASSERT_NE(L2, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %limit = 4 via loop1.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L1));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 3u);
+
+    // Mutate %limit to 8 and invalidate it via forgetValue; loop2 must see 8.
+    Limit->setIncomingValue(0, ConstantInt::get(Type::getInt32Ty(Ctx), 8));
+    SE.forgetValue(Limit);
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L2));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 7u);
+  });
+}
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest, ForgetLoopInvalidatesDVC) {
+  const char *IR = R"(
+define void @f(i32 %unknown) {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %latch ]
+  br i1 true, label %then, label %else
+then:
+  br label %latch
+else:
+  br label %latch
+latch:
+  %limit = phi i32 [ 4, %then ], [ %unknown, %else ]
+  %i.next = add i32 %i, 1
+  %cond = icmp eq i32 %i.next, %limit
+  br i1 %cond, label %exit, label %loop
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    PHINode *Limit = cast<PHINode>(findInstruction(F, "limit"));
+    BasicBlock *LoopBB = findBlock(F, "loop");
+    ASSERT_NE(Limit, nullptr);
+    ASSERT_NE(LoopBB, nullptr);
+
+    Loop *L = LI.getLoopFor(LoopBB);
+    ASSERT_NE(L, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %limit = 4 inside %loop.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 3u);
+
+    // Mutate %limit to 8 and invalidate the loop via forgetLoop.
+    Limit->setIncomingValue(0, ConstantInt::get(Type::getInt32Ty(Ctx), 8));
+    SE.forgetLoop(L);
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 7u);
+  });
+}
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest,
+       ForgetLoopDispositionsInvalidatesDVC) {
+  const char *IR = R"(
+define void @f(i32 %unknown) {
+entry:
+  br i1 true, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %limit = phi i32 [ 4, %then ], [ %unknown, %else ]
+  br label %loop1
+
+loop1:
+  %i1 = phi i32 [ 0, %merge ], [ %i1.next, %loop1 ]
+  %i1.next = add i32 %i1, 1
+  %cond1 = icmp eq i32 %i1.next, %limit
+  br i1 %cond1, label %loop2, label %loop1
+
+loop2:
+  %i2 = phi i32 [ 0, %loop1 ], [ %i2.next, %loop2 ]
+  %i2.next = add i32 %i2, 1
+  %cond2 = icmp eq i32 %i2.next, %limit
+  br i1 %cond2, label %exit, label %loop2
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    PHINode *Limit = cast<PHINode>(findInstruction(F, "limit"));
+    BasicBlock *Loop1BB = findBlock(F, "loop1");
+    BasicBlock *Loop2BB = findBlock(F, "loop2");
+    ASSERT_NE(Limit, nullptr);
+    ASSERT_NE(Loop1BB, nullptr);
+    ASSERT_NE(Loop2BB, nullptr);
+
+    Loop *L1 = LI.getLoopFor(Loop1BB);
+    Loop *L2 = LI.getLoopFor(Loop2BB);
+    ASSERT_NE(L1, nullptr);
+    ASSERT_NE(L2, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %limit = 4 via loop1.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L1));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 3u);
+
+    // Mutate %limit to 8 and reset via forgetLoopDispositions; loop2 must
+    // see 8.
+    Limit->setIncomingValue(0, ConstantInt::get(Type::getInt32Ty(Ctx), 8));
+    SE.forgetLoopDispositions(L1);
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L2));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 7u);
+  });
+}
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest,
+       ForgetValueInvalidatesStartValueDVC) {
+  const char *IR = R"(
+define void @f() {
+entry:
+  %cond = icmp eq i32 1, 1
+  br i1 %cond, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %start = phi i32 [ 0, %then ], [ 4, %else ]
+  br label %loop1
+
+loop1:
+  %i1 = phi i32 [ %start, %merge ], [ %i1.next, %loop1 ]
+  %i1.next = add i32 %i1, 1
+  %cmp1 = icmp eq i32 %i1.next, 8
+  br i1 %cmp1, label %loop2, label %loop1
+
+loop2:
+  %i2 = phi i32 [ %start, %loop1 ], [ %i2.next, %loop2 ]
+  %i2.next = add i32 %i2, 1
+  %cmp2 = icmp eq i32 %i2.next, 8
+  br i1 %cmp2, label %exit, label %loop2
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    Instruction *Cond = findInstruction(F, "cond");
+    BasicBlock *Loop1BB = findBlock(F, "loop1");
+    BasicBlock *Loop2BB = findBlock(F, "loop2");
+    ASSERT_NE(Cond, nullptr);
+    ASSERT_NE(Loop1BB, nullptr);
+    ASSERT_NE(Loop2BB, nullptr);
+
+    Loop *L1 = LI.getLoopFor(Loop1BB);
+    Loop *L2 = LI.getLoopFor(Loop2BB);
+    ASSERT_NE(L1, nullptr);
+    ASSERT_NE(L2, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %start = 0 via loop1.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L1));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 7u);
+
+    // Flip %cond so %start becomes 4 and invalidate %cond via forgetValue.
+    Cond->setOperand(1, ConstantInt::get(Type::getInt32Ty(Ctx), 2));
+    SE.forgetValue(Cond);
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L2));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 3u);
+  });
+}
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest, ForgetLoopInvalidatesBodyStepDVC) {
+  const char *IR = R"(
+define void @f() {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %latch ]
+  br i1 true, label %then, label %else
+then:
+  br label %latch
+else:
+  br label %latch
+latch:
+  %step = phi i32 [ 1, %then ], [ 2, %else ]
+  %i.next = add i32 %i, %step
+  %cond = icmp eq i32 %i.next, 8
+  br i1 %cond, label %exit, label %loop
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    BasicBlock *LoopBB = findBlock(F, "loop");
+    ASSERT_NE(LoopBB, nullptr);
+
+    Loop *L = LI.getLoopFor(LoopBB);
+    ASSERT_NE(L, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %step = 1 inside %loop.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 7u);
+
+    // Flip the branch inside %loop so %step becomes 2, then call forgetLoop.
+    cast<BranchInst>(LoopBB->getTerminator())
+        ->setCondition(ConstantInt::getFalse(Ctx));
+    SE.forgetLoop(L);
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 3u);
+  });
+}
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest,
+       ForgetLoopInvalidatesHeaderPredTerminatorDVC) {
+  const char *IR = R"(
+define void @f() {
+entry:
+  br i1 true, label %loop1, label %other
+
+loop1:
+  %i1 = phi i32 [ 0, %entry ], [ %i1.next, %loop1 ]
+  %inv = phi i32 [ 4, %entry ], [ %inv, %loop1 ]
+  %x1 = and i32 %i1, 7
+  %i1.next = add i32 %x1, 1
+  %cond1 = icmp eq i32 %i1.next, %inv
+  br i1 %cond1, label %merge, label %loop1
+
+other:
+  br label %merge
+
+merge:
+  %limit2 = phi i32 [ 4, %loop1 ], [ 8, %other ]
+  br label %loop2
+
+loop2:
+  %i2 = phi i32 [ 0, %merge ], [ %i2.next, %loop2 ]
+  %x2 = and i32 %i2, 7
+  %i2.next = add i32 %x2, 1
+  %cond2 = icmp eq i32 %i2.next, %limit2
+  br i1 %cond2, label %exit, label %loop2
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    BasicBlock *EntryBB = findBlock(F, "entry");
+    BasicBlock *Loop1BB = findBlock(F, "loop1");
+    BasicBlock *Loop2BB = findBlock(F, "loop2");
+    ASSERT_NE(EntryBB, nullptr);
+    ASSERT_NE(Loop1BB, nullptr);
+    ASSERT_NE(Loop2BB, nullptr);
+
+    Loop *L1 = LI.getLoopFor(Loop1BB);
+    Loop *L2 = LI.getLoopFor(Loop2BB);
+    ASSERT_NE(L1, nullptr);
+    ASSERT_NE(L2, nullptr);
+
+    // Querying loop1 evaluates %inv, which caches %entry's terminator and marks
+    // its other successor (%other) unreachable in ScalarEvolution's DVC.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L1));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 3u);
+
+    // Flip %entry's branch so %other becomes reachable, then invalidate loop1.
+    // forgetLoop must forget %entry's terminator so %other is no longer cached
+    // as unreachable when loop2 queries %limit2.
+    cast<BranchInst>(EntryBB->getTerminator())
+        ->setCondition(ConstantInt::getFalse(Ctx));
+    SE.forgetLoop(L1);
+
+    EXPECT_TRUE(isa<SCEVCouldNotCompute>(SE.getBackedgeTakenCount(L2)));
+  });
+}
+// HLSL Change End
 
 }  // end anonymous namespace
 }  // end namespace llvm
