@@ -10,8 +10,7 @@
 #include "assert.h"
 #include "dxc/Support/WinFunctions.h"
 #include "dxc/Support/WinIncludes.h"
-
-#ifndef _MSC_VER
+#ifndef _WIN32
 
 #include "dxc/Support/Unicode.h"
 
