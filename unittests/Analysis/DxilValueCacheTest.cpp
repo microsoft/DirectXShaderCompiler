@@ -260,4 +260,98 @@ merge:
   EXPECT_EQ(NewY->getZExtValue(), 51u);
 }
 
+TEST(DxilValueCacheTest, ForgetReplacedBranchTerminatorInvalidatesSuccessors) {
+  LLVMContext Ctx;
+  const char *IR = R"(
+define void @f() {
+entry:
+  br i1 true, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %p = phi i32 [ 10, %then ], [ 20, %else ]
+  ret void
+}
+)";
+  std::unique_ptr<Module> M = parseAssembly(Ctx, IR);
+  Function *F = M->getFunction("f");
+  ASSERT_NE(F, nullptr);
+
+  BasicBlock *EntryBB = findBlock(*F, "entry");
+  BasicBlock *ThenBB = findBlock(*F, "then");
+  BasicBlock *ElseBB = findBlock(*F, "else");
+  Instruction *P = findInstruction(*F, "p");
+  ASSERT_NE(EntryBB, nullptr);
+  ASSERT_NE(ThenBB, nullptr);
+  ASSERT_NE(ElseBB, nullptr);
+  ASSERT_NE(P, nullptr);
+
+  DxilValueCache DVC;
+  ASSERT_EQ(DVC.GetConstInt(P)->getZExtValue(), 10u);
+  ASSERT_FALSE(DVC.IsUnreachable(ThenBB));
+  ASSERT_TRUE(DVC.IsUnreachable(ElseBB));
+
+  // Replace entry's terminator with a new, uncached branch and forget it.
+  EntryBB->getTerminator()->eraseFromParent();
+  BranchInst *NewBr =
+      BranchInst::Create(ThenBB, ElseBB, ConstantInt::getFalse(Ctx), EntryBB);
+  DVC.ForgetValue(NewBr);
+
+  EXPECT_TRUE(DVC.IsUnreachable(ThenBB));
+  EXPECT_FALSE(DVC.IsUnreachable(ElseBB));
+  ConstantInt *NewP = DVC.GetConstInt(P);
+  ASSERT_NE(NewP, nullptr);
+  EXPECT_EQ(NewP->getZExtValue(), 20u);
+}
+
+TEST(DxilValueCacheTest,
+     ForgetBranchConditionAfterResetUnknownsInvalidatesSuccessors) {
+  LLVMContext Ctx;
+  const char *IR = R"(
+define void @f() {
+entry:
+  %cond = icmp eq i32 1, 1
+  br i1 %cond, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %p = phi i32 [ 10, %then ], [ 20, %else ]
+  ret void
+}
+)";
+  std::unique_ptr<Module> M = parseAssembly(Ctx, IR);
+  Function *F = M->getFunction("f");
+  ASSERT_NE(F, nullptr);
+
+  Instruction *Cond = findInstruction(*F, "cond");
+  Instruction *P = findInstruction(*F, "p");
+  BasicBlock *ThenBB = findBlock(*F, "then");
+  BasicBlock *ElseBB = findBlock(*F, "else");
+  ASSERT_NE(Cond, nullptr);
+  ASSERT_NE(P, nullptr);
+  ASSERT_NE(ThenBB, nullptr);
+  ASSERT_NE(ElseBB, nullptr);
+
+  DxilValueCache DVC;
+  ASSERT_EQ(DVC.GetConstInt(P)->getZExtValue(), 10u);
+  ASSERT_FALSE(DVC.IsUnreachable(ThenBB));
+  ASSERT_TRUE(DVC.IsUnreachable(ElseBB));
+
+  // Evict sentinel entries (including the branch terminator), then mutate and
+  // forget %cond.
+  DVC.ResetUnknowns();
+  Cond->setOperand(1, ConstantInt::get(Type::getInt32Ty(Ctx), 2));
+  DVC.ForgetValue(Cond);
+
+  EXPECT_TRUE(DVC.IsUnreachable(ThenBB));
+  EXPECT_FALSE(DVC.IsUnreachable(ElseBB));
+  ConstantInt *NewP = DVC.GetConstInt(P);
+  ASSERT_NE(NewP, nullptr);
+  EXPECT_EQ(NewP->getZExtValue(), 20u);
+}
+
 } // end anonymous namespace

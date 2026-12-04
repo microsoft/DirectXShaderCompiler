@@ -565,13 +565,18 @@ void DxilValueCache::ForgetValue(Value *V) {
   if (Map.Empty())
     return;
 
+  // Non-terminator instructions that are not in Map cannot have cached
+  // dependents, so return early. BasicBlocks may contain cached instructions
+  // without being in Map themselves, and TerminatorInsts may be newly created
+  // or evicted by ResetUnknowns() while successor PHINodes or reachability
+  // entries remain cached, so always process them.
   SmallVector<Value *, 16> Worklist;
-  if (isa<Instruction>(V)) {
+  if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
+    Map.Erase(V);
+    Worklist.push_back(V);
+  } else if (isa<Instruction>(V)) {
     if (!Map.Erase(V))
       return;
-    Worklist.push_back(V);
-  } else if (isa<BasicBlock>(V)) {
-    Map.Erase(V);
     Worklist.push_back(V);
   } else {
     return;
@@ -580,10 +585,14 @@ void DxilValueCache::ForgetValue(Value *V) {
   while (!Worklist.empty()) {
     Value *Curr = Worklist.pop_back_val();
     if (Instruction *I = dyn_cast<Instruction>(Curr)) {
-      for (User *U : I->users())
-        if (Instruction *UI = dyn_cast<Instruction>(U))
+      for (User *U : I->users()) {
+        if (Instruction *UI = dyn_cast<Instruction>(U)) {
           if (Map.Erase(UI))
             Worklist.push_back(UI);
+          else if (TerminatorInst *Term = dyn_cast<TerminatorInst>(UI))
+            ForgetTerminatorSuccessors(Term, Worklist);
+        }
+      }
 
       if (TerminatorInst *Term = dyn_cast<TerminatorInst>(I))
         ForgetTerminatorSuccessors(Term, Worklist);
