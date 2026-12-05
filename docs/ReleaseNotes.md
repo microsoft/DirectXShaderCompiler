@@ -186,6 +186,9 @@ part of the next non-preview release.
   by VUID-StandaloneSpirv-OpTypeImage-04656.
 - SPIR-V: Added support for multisampled UAV types fixing miscompiles in
   previous releases.
+- SPIR-V: Fixed an entry point with `[[vk::ext_decorate]]` producing SPIR-V that
+  failed validation at `-Od`
+  [#8616](https://github.com/microsoft/DirectXShaderCompiler/pull/8616).
 
 #### HLSL Language
 

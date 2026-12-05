@@ -1690,6 +1690,17 @@ void SpirvEmitter::doFunctionDecl(const FunctionDecl *decl) {
     }
   }
 
+  // Entry points are excluded: their [[vk::ext_decorate]] applies to the
+  // interface variable of the return value, and decorations like Location are
+  // invalid on an OpFunction.
+  if (isEntry)
+    declIdMapper.warnOnIgnoredEntryPointDecorations(decl);
+  else
+    declIdMapper.decorateWithIntrinsicAttrs(decl, func);
+
+  // Ray-tracing entries return before processInlineSpirvAttributes runs.
+  declIdMapper.registerCapabilitiesAndExtensionsForDecl(decl);
+
   if (spirvOptions.debugInfoRich) {
     if (srcDebugFunction) {
       spvContext.pushDebugLexicalScope(info, srcDebugFunction);
