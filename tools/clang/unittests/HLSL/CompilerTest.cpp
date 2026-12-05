@@ -150,6 +150,7 @@ public:
   TEST_METHOD(CompileWhenDefinesThenApplied)
   TEST_METHOD(CompileWhenDefinesManyThenApplied)
   TEST_METHOD(CompileWhenEmptyThenFails)
+  TEST_METHOD(BlobEncodingWritesWindowsBool)
   TEST_METHOD(CompileWhenIncorrectThenFails)
   TEST_METHOD(CompileWhenWorksThenDisassembleWorks)
   TEST_METHOD(CompileWhenDebugWorksThenStripDebug)
@@ -1972,6 +1973,25 @@ TEST_F(CompilerTest, CompileThenTestPdbUtilsWarningOpt) {
 
   VERIFY_SUCCEEDED(pPdbUtils->Load(pPdb));
   TestPdb(pPdbUtils);
+}
+
+TEST_F(CompilerTest, BlobEncodingWritesWindowsBool) {
+  CComPtr<IDxcUtils> utils;
+  VERIFY_SUCCEEDED(m_dllSupport.CreateInstance(CLSID_DxcUtils, &utils));
+  CComPtr<IDxcBlobEncoding> blob;
+  const char source[] = "shader";
+  VERIFY_SUCCEEDED(utils->CreateBlob(source, sizeof(source), CP_UTF8, &blob));
+  struct {
+    uint32_t known;
+    uint32_t guard;
+  } encoding = {0xffffffff, 0x12345678};
+  UINT32 codePage = 0;
+  static_assert(sizeof(BOOL) == sizeof(encoding.known), "Windows BOOL ABI");
+  VERIFY_SUCCEEDED(
+      blob->GetEncoding(reinterpret_cast<BOOL *>(&encoding.known), &codePage));
+  VERIFY_ARE_EQUAL(encoding.known, uint32_t(1));
+  VERIFY_ARE_EQUAL(encoding.guard, uint32_t(0x12345678));
+  VERIFY_ARE_EQUAL(codePage, UINT32(CP_UTF8));
 }
 
 TEST_F(CompilerTest, CompileThenTestPdbInPrivate) {
@@ -4364,7 +4384,34 @@ void VerifyDivByZeroThrows() {
   VERIFY_IS_TRUE(bCaughtExpectedException);
 }
 
+static bool IsX64EmulatedOnArm64() {
+#if defined(_M_X64)
+  using IsWow64Process2Fn = BOOL(WINAPI *)(HANDLE, USHORT *, USHORT *);
+  HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+  IsWow64Process2Fn isWow64Process2 = reinterpret_cast<IsWow64Process2Fn>(
+      GetProcAddress(kernel32, "IsWow64Process2"));
+  if (!isWow64Process2)
+    return false;
+
+  USHORT processMachine = IMAGE_FILE_MACHINE_UNKNOWN;
+  USHORT nativeMachine = IMAGE_FILE_MACHINE_UNKNOWN;
+  return isWow64Process2(GetCurrentProcess(), &processMachine,
+                         &nativeMachine) &&
+         nativeMachine == IMAGE_FILE_MACHINE_ARM64;
+#else
+  return false;
+#endif
+}
+
 TEST_F(CompilerTest, CodeGenFloatingPointEnvironment) {
+  if (IsX64EmulatedOnArm64()) {
+    WEX::Logging::Log::Comment(
+        L"Skipping floating-point environment test under x64 emulation on "
+        L"ARM64.");
+    WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+    return;
+  }
+
   unsigned int fpOriginal;
   VERIFY_IS_TRUE(_controlfp_s(&fpOriginal, 0, 0) == 0);
 
