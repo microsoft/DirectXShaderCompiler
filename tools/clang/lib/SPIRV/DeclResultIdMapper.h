@@ -22,6 +22,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/Optional.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 
 #include "GlPerVertex.h"
@@ -583,6 +584,11 @@ public:
   void decorateWithIntrinsicAttrs(const NamedDecl *decl,
                                   SpirvFunction *targetFunc);
 
+  /// Warns if inline-SPIR-V decoration attributes on the entry point were not
+  /// applied. They are applied only to the stage variable of a non-struct
+  /// return value.
+  void warnOnIgnoredEntryPointDecorations(const FunctionDecl *entryDecl);
+
   /// \brief Creates instructions to load the value of output stage variable
   /// defined by outputPatchDecl and store it to ptr. Since the output stage
   /// variable for OutputPatch is an array whose number of elements is the
@@ -999,6 +1005,10 @@ private:
   void decorateStageVarWithIntrinsicAttrs(const NamedDecl *decl,
                                           StageVar *stageVar,
                                           SpirvVariable *varInst);
+
+  /// \brief Declarations whose inline-SPIR-V attributes were applied to a
+  /// stage variable.
+  llvm::SmallPtrSet<const NamedDecl *, 8> stageVarDecoratedDecls;
 
   /// \brief Records which execution mode should be used for rasterizer order
   /// views.

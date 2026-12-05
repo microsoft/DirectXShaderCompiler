@@ -5089,8 +5089,24 @@ void DeclResultIdMapper::decorateWithIntrinsicAttrs(const NamedDecl *decl,
   }
 }
 
+void DeclResultIdMapper::warnOnIgnoredEntryPointDecorations(
+    const FunctionDecl *entryDecl) {
+  if (stageVarDecoratedDecls.count(entryDecl))
+    return;
+  for (const auto *attr : entryDecl->attrs()) {
+    if (isa<VKDecorateExtAttr>(attr) || isa<VKDecorateIdExtAttr>(attr) ||
+        isa<VKDecorateStringExtAttr>(attr)) {
+      emitWarning("inline SPIR-V decorations on an entry point apply only to a "
+                  "return value that is not a struct, so they are ignored",
+                  attr->getLocation());
+      return;
+    }
+  }
+}
+
 void DeclResultIdMapper::decorateStageVarWithIntrinsicAttrs(
     const NamedDecl *decl, StageVar *stageVar, SpirvVariable *varInst) {
+  stageVarDecoratedDecls.insert(decl);
   auto checkBuiltInLocationDecoration =
       [stageVar](const VKDecorateExtAttr *decoAttr) {
         auto decorate = static_cast<spv::Decoration>(decoAttr->getDecorate());
