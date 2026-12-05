@@ -6,12 +6,16 @@
 
 // RUN: %dxc -T cs_6_10 -E main -Od -Zi -Qembed_debug -enable-16bit-types %s -Fc %t.od.ll
 // RUN: FileCheck %s --check-prefix=CHECK < %t.od.ll
+// RUN: FileCheck %s --check-prefix=NO-BASIC < %t.od.ll
 // RUN: %dxa %t.od.ll -o %t.od.dxil
 // RUN: %dxc -T cs_6_10 -E main -O3 -Zi -Qembed_debug -enable-16bit-types %s -Fc %t.o3.ll
 // RUN: FileCheck %s --check-prefix=CHECK < %t.o3.ll
+// RUN: FileCheck %s --check-prefix=NO-BASIC < %t.o3.ll
 // RUN: %dxa %t.o3.ll -o %t.o3.dxil
 
-// RUN: %dxc -T cs_6_10 -E main -fcgl -Zi -enable-16bit-types %s | FileCheck %s --check-prefix=SHAPES
+// RUN: %dxc -T cs_6_10 -E main -fcgl -Zi -enable-16bit-types %s > %t.fcgl.ll
+// RUN: FileCheck %s --check-prefix=SHAPES < %t.fcgl.ll
+// RUN: FileCheck %s --check-prefix=NO-BASIC < %t.fcgl.ll
 
 // The handle is opaque, so PIX must skip over it without corrupting the
 // offset of the scalar that follows it.
@@ -49,6 +53,10 @@ void main(uint tid : SV_GroupIndex) {
   container.scalar = Input.Load<float>(tid * 4);
   Output.Store<float>(512, container.scalar);
 }
+
+// NO-BASIC runs as its own FileCheck pass so it scans the whole output, not
+// just the gaps between DAG matches.
+// NO-BASIC-NOT: !DIBasicType(name: "__builtin_LinAlgMatrix"
 
 // CHECK-DAG: [[RAW:![0-9]+]] = !DIDerivedType(tag: DW_TAG_typedef, name: "RawMatrix", {{.*}}baseType: [[MAT:![0-9]+]])
 // CHECK-DAG: [[MAT]] = !DICompositeType(tag: DW_TAG_structure_type, name: "__builtin_LinAlgMatrix", size: 32, align: 32)
