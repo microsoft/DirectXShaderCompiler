@@ -140,6 +140,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Reject root signatures with invalid shader visibility values.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- SPIR-V: Fixed an entry point with `[[vk::ext_decorate]]` producing SPIR-V that
+  failed validation at `-Od`
+  [#8719](https://github.com/microsoft/DirectXShaderCompiler/pull/8719).
 
 ### Upcoming Preview Release
 
@@ -186,9 +189,6 @@ part of the next non-preview release.
   by VUID-StandaloneSpirv-OpTypeImage-04656.
 - SPIR-V: Added support for multisampled UAV types fixing miscompiles in
   previous releases.
-- SPIR-V: Fixed an entry point with `[[vk::ext_decorate]]` producing SPIR-V that
-  failed validation at `-Od`
-  [#8616](https://github.com/microsoft/DirectXShaderCompiler/pull/8616).
 
 #### HLSL Language
 

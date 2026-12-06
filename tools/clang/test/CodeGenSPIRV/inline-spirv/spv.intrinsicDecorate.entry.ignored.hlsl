@@ -9,6 +9,7 @@ struct Output {
   float4 b : SV_Target1;
 };
 
+// VOID-NOT: Location 23
 // VOID: warning: inline SPIR-V decorations on an entry point apply only to
 // VOID-NOT: Location 23
 [[vk::ext_decorate(/* Location */ 30, 23)]]
@@ -16,6 +17,7 @@ void main_void(out float4 color : SV_Target) {
   color = 1.0;
 }
 
+// STRUCT-NOT: Location 23
 // STRUCT: warning: inline SPIR-V decorations on an entry point apply only to
 // STRUCT-NOT: Location 23
 [[vk::ext_decorate(/* Location */ 30, 23)]]
