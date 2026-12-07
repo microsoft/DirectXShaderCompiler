@@ -4689,15 +4689,15 @@ ScalarEvolution::getBackedgeTakenInfo(const Loop *L) {
 void ScalarEvolution::forgetLoop(const Loop *L) {
   // HLSL Change Begin
   if (DVC) {
-    for (BasicBlock *BB : L->getBlocks())
-      DVC->ForgetValue(BB);
+    SmallVector<Value *, 16> ToForget(L->block_begin(), L->block_end());
     for (BasicBlock *PredBB : predecessors(L->getHeader())) {
       if (L->contains(PredBB))
         continue;
 
       if (TerminatorInst *Term = PredBB->getTerminator())
-        DVC->ForgetValue(Term);
+        ToForget.push_back(Term);
     }
+    DVC->ForgetValues(ToForget);
   }
   // HLSL Change End
 

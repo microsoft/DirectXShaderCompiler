@@ -578,12 +578,15 @@ void DxilValueCache::ForgetTerminatorSuccessors(
   }
 }
 
-void DxilValueCache::ForgetDependents(Value *V) {
+void DxilValueCache::ForgetDependents(ArrayRef<Value *> Values) {
   SmallVector<Value *, 16> Worklist;
   SmallPtrSet<BasicBlock *, 8> VisitedBlocks;
-  Worklist.push_back(V);
-  if (BasicBlock *BB = dyn_cast<BasicBlock>(V))
-    VisitedBlocks.insert(BB);
+  for (Value *V : Values) {
+    if (BasicBlock *BB = dyn_cast<BasicBlock>(V))
+      if (!VisitedBlocks.insert(BB).second)
+        continue;
+    Worklist.push_back(V);
+  }
 
   while (!Worklist.empty()) {
     Value *Curr = Worklist.pop_back_val();
@@ -613,31 +616,31 @@ void DxilValueCache::ForgetDependents(Value *V) {
 void DxilValueCache::ResetUnknowns() {
   SmallVector<Value *, 16> Evicted;
   Map.ResetUnknowns(Evicted);
-  for (Value *V : Evicted) {
-    if (Map.Empty())
-      break;
-    ForgetDependents(V);
-  }
+  if (!Map.Empty() && !Evicted.empty())
+    ForgetDependents(Evicted);
 }
 
-void DxilValueCache::ForgetValue(Value *V) {
+void DxilValueCache::ForgetValues(ArrayRef<Value *> Values) {
   if (Map.Empty())
     return;
 
-  if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
-    // Even if not in Map, a block or terminator can have cached dependents
-    // (e.g., instructions in the block, or successor PHIs and reachability).
-    Map.Erase(V);
-  } else if (isa<Instruction>(V)) {
-    // Non-terminator instructions that are not in Map cannot have cached
-    // dependents, so return early.
-    if (!Map.Erase(V))
-      return;
-  } else {
-    return;
+  SmallVector<Value *, 16> Seeds;
+  for (Value *V : Values) {
+    if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
+      // Even if not in Map, a block or terminator can have cached dependents
+      // (e.g., instructions in the block, or successor PHIs and reachability).
+      Map.Erase(V);
+      Seeds.push_back(V);
+    } else if (isa<Instruction>(V)) {
+      // Non-terminator instructions that are not in Map cannot have cached
+      // dependents, so skip them.
+      if (Map.Erase(V))
+        Seeds.push_back(V);
+    }
   }
 
-  ForgetDependents(V);
+  if (!Seeds.empty())
+    ForgetDependents(Seeds);
 }
 
 LLVM_DUMP_METHOD

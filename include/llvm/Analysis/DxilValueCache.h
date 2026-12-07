@@ -10,6 +10,7 @@
 #ifndef LLVM_ANALYSIS_DXILVALUECACHE_H
 #define LLVM_ANALYSIS_DXILVALUECACHE_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/IR/ValueMap.h"
 #include "llvm/Pass.h"
@@ -84,7 +85,7 @@ private:
   void ForgetTerminatorSuccessors(TerminatorInst *Term,
                                   SmallVectorImpl<Value *> &Worklist,
                                   SmallPtrSetImpl<BasicBlock *> &VisitedBlocks);
-  void ForgetDependents(Value *V);
+  void ForgetDependents(ArrayRef<Value *> Values);
 
 public:
   StringRef getPassName() const override;
@@ -100,7 +101,8 @@ public:
   ConstantInt *GetConstInt(Value *V, DominatorTree *DT = nullptr);
   void ResetUnknowns();
   void ResetAll() { Map.ResetAll(); }
-  void ForgetValue(Value *V);
+  void ForgetValue(Value *V) { ForgetValues(V); }
+  void ForgetValues(ArrayRef<Value *> Values);
   bool IsUnreachable(BasicBlock *BB, DominatorTree *DT = nullptr);
   void SetShouldSkipCallback(bool (*Callback)(Value *V)) {
     ShouldSkipCallback = Callback;
