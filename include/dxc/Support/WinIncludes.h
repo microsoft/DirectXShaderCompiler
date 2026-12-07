@@ -515,6 +515,10 @@ public:
   operator BSTR() const throw() { return m_str; }
 
   bool operator==(const CComBSTR &bstrSrc) const throw() {
+    if (m_str == bstrSrc.m_str)
+      return true;
+    if (!m_str || !bstrSrc.m_str)
+      return false;
     return wcscmp(m_str, bstrSrc.m_str) == 0;
   }
 
