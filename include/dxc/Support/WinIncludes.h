@@ -400,7 +400,7 @@ public:
   CHeapPtr() throw() {}
   CHeapPtr(CHeapPtr<T, Allocator> &p) throw() : CHeapPtrBase<T, Allocator>(p) {}
   explicit CHeapPtr(T *p) throw() : CHeapPtrBase<T, Allocator>(p) {}
-  CHeapPtr<T> &operator=(CHeapPtr<T, Allocator> &p) throw() {
+  CHeapPtr<T, Allocator> &operator=(CHeapPtr<T, Allocator> &p) throw() {
     CHeapPtrBase<T, Allocator>::operator=(p);
     return *this;
   }
@@ -418,7 +418,18 @@ public:
   }
 };
 
-#define CComHeapPtr CHeapPtr
+class CComAllocator {
+public:
+  static void *Reallocate(void *p, size_t nBytes) throw() {
+    return CoTaskMemRealloc(p, nBytes);
+  }
+  static void *Allocate(size_t nBytes) throw() {
+    return CoTaskMemAlloc(nBytes);
+  }
+  static void Free(void *p) throw() { CoTaskMemFree(p); }
+};
+
+template <class T> using CComHeapPtr = CHeapPtr<T, CComAllocator>;
 
 template <int t_nBufferLength = 128> class CW2AEX {
 public:
