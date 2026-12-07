@@ -681,7 +681,8 @@ exit:
     ASSERT_NE(BE1, nullptr);
     EXPECT_EQ(BE1->getValue()->getZExtValue(), 4u);
 
-    // Replace %limit with 8 without calling forgetValue; loop2 must see 9.
+    // Replace %limit with 8 without calling forgetValue. SE must update
+    // automatically on RAUW (including its owned DVC), so loop2 must see 9.
     Limit->replaceAllUsesWith(ConstantInt::get(Type::getInt32Ty(Ctx), 8));
 
     const SCEVConstant *BE2 =
