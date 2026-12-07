@@ -630,6 +630,66 @@ exit:
     EXPECT_TRUE(isa<SCEVCouldNotCompute>(SE.getBackedgeTakenCount(L2)));
   });
 }
+
+TEST_F(ScalarEvolutionsDVCInvalidationTest, RAUWInvalidatesDVCUsers) {
+  const char *IR = R"(
+define void @f(i32 %unknown) {
+entry:
+  br i1 true, label %then, label %else
+then:
+  br label %merge
+else:
+  br label %merge
+merge:
+  %limit = phi i32 [ 4, %then ], [ %unknown, %else ]
+  %bound = add i32 %limit, 1
+  br label %loop1
+
+loop1:
+  %i1 = phi i32 [ 0, %merge ], [ %i1.next, %loop1 ]
+  %i1.next = add i32 %i1, 1
+  %cond1 = icmp eq i32 %i1.next, %bound
+  br i1 %cond1, label %loop2, label %loop1
+
+loop2:
+  %i2 = phi i32 [ 0, %loop1 ], [ %i2.next, %loop2 ]
+  %x2 = and i32 %i2, 15
+  %i2.next = add i32 %x2, 1
+  %cond2 = icmp eq i32 %i2.next, %bound
+  br i1 %cond2, label %exit, label %loop2
+
+exit:
+  ret void
+}
+)";
+  runWithSE(IR, [&](Function &F, LoopInfo &LI, ScalarEvolution &SE) {
+    Instruction *Limit = findInstruction(F, "limit");
+    BasicBlock *Loop1BB = findBlock(F, "loop1");
+    BasicBlock *Loop2BB = findBlock(F, "loop2");
+    ASSERT_NE(Limit, nullptr);
+    ASSERT_NE(Loop1BB, nullptr);
+    ASSERT_NE(Loop2BB, nullptr);
+
+    Loop *L1 = LI.getLoopFor(Loop1BB);
+    Loop *L2 = LI.getLoopFor(Loop2BB);
+    ASSERT_NE(L1, nullptr);
+    ASSERT_NE(L2, nullptr);
+
+    // Populate ScalarEvolution's DxilValueCache with %limit = 4, %bound = 5.
+    const SCEVConstant *BE1 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L1));
+    ASSERT_NE(BE1, nullptr);
+    EXPECT_EQ(BE1->getValue()->getZExtValue(), 4u);
+
+    // Replace %limit with 8 without calling forgetValue; loop2 must see 9.
+    Limit->replaceAllUsesWith(ConstantInt::get(Type::getInt32Ty(Ctx), 8));
+
+    const SCEVConstant *BE2 =
+        dyn_cast<SCEVConstant>(SE.getBackedgeTakenCount(L2));
+    ASSERT_NE(BE2, nullptr);
+    EXPECT_EQ(BE2->getValue()->getZExtValue(), 8u);
+  });
+}
 // HLSL Change End
 
 }  // end anonymous namespace

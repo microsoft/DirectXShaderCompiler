@@ -10,6 +10,7 @@
 #ifndef LLVM_ANALYSIS_DXILVALUECACHE_H
 #define LLVM_ANALYSIS_DXILVALUECACHE_H
 
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/IR/ValueMap.h"
 #include "llvm/Pass.h"
 
@@ -28,19 +29,23 @@ struct DxilValueCache : public FunctionPass {
   // Special Weak Value to Weak Value map.
   struct WeakValueMap {
     struct ValueVH : public CallbackVH {
-      ValueVH(Value *V) : CallbackVH(V) {}
-      void allUsesReplacedWith(Value *) override { setValPtr(nullptr); }
+      DxilValueCache *DVC;
+      ValueVH(Value *V, DxilValueCache *DVC = nullptr)
+          : CallbackVH(V), DVC(DVC) {}
+      void allUsesReplacedWith(Value *) override;
     };
     struct ValueEntry {
       WeakTrackingVH Value;
       ValueVH Self;
       ValueEntry() : Value(nullptr), Self(nullptr) {}
-      inline void Set(llvm::Value *Key, llvm::Value *V) {
-        Self = Key;
+      inline void Set(llvm::Value *Key, llvm::Value *V,
+                      DxilValueCache *Cache = nullptr) {
+        Self = ValueVH(Key, Cache);
         Value = V;
       }
       inline bool IsStale() const { return Self == nullptr; }
     };
+    explicit WeakValueMap(DxilValueCache *DVC = nullptr);
     ValueMap<const Value *, ValueEntry> Map;
     Value *Get(Value *V);
     // Returns the cached value for V, or null, without computing anything.
@@ -57,6 +62,7 @@ struct DxilValueCache : public FunctionPass {
   private:
     Value *GetSentinel(LLVMContext &Ctx);
     std::unique_ptr<PHINode> Sentinel;
+    DxilValueCache *DVC = nullptr;
   };
 
 private:
@@ -76,7 +82,9 @@ private:
   Value *ProcessAndSimplify_Load(Instruction *LI, DominatorTree *DT);
   Value *SimplifyAndCacheResult(Instruction *I, DominatorTree *DT);
   void ForgetTerminatorSuccessors(TerminatorInst *Term,
-                                  SmallVectorImpl<Value *> &Worklist);
+                                  SmallVectorImpl<Value *> &Worklist,
+                                  SmallPtrSetImpl<BasicBlock *> &VisitedBlocks);
+  void ForgetDependents(Value *V);
 
 public:
   StringRef getPassName() const override;

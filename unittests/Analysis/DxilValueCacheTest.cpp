@@ -354,4 +354,52 @@ merge:
   EXPECT_EQ(NewP->getZExtValue(), 20u);
 }
 
+TEST(DxilValueCacheTest,
+     ForgetTerminatorWithInsertedForwardingBlockInvalidatesSuccessors) {
+  LLVMContext Ctx;
+  const char *IR = R"(
+define void @f() {
+entry:
+  br i1 true, label %a, label %b
+a:
+  br label %merge
+b:
+  br label %merge
+merge:
+  %p = phi i32 [ 10, %a ], [ 20, %b ]
+  ret void
+}
+)";
+  std::unique_ptr<Module> M = parseAssembly(Ctx, IR);
+  Function *F = M->getFunction("f");
+  ASSERT_NE(F, nullptr);
+
+  BasicBlock *EntryBB = findBlock(*F, "entry");
+  BasicBlock *ABB = findBlock(*F, "a");
+  BasicBlock *BBB = findBlock(*F, "b");
+  Instruction *P = findInstruction(*F, "p");
+  ASSERT_NE(EntryBB, nullptr);
+  ASSERT_NE(ABB, nullptr);
+  ASSERT_NE(BBB, nullptr);
+  ASSERT_NE(P, nullptr);
+
+  DxilValueCache DVC;
+  ASSERT_EQ(DVC.GetConstInt(P)->getZExtValue(), 10u);
+  ASSERT_TRUE(DVC.IsUnreachable(BBB));
+
+  // Insert a new forwarding block %split -> %b, redirect %entry to branch to
+  // %split instead of %b, and forget %entry's terminator.
+  BasicBlock *SplitBB = BasicBlock::Create(Ctx, "split", F, BBB);
+  BranchInst::Create(BBB, SplitBB);
+  BranchInst *Br = cast<BranchInst>(EntryBB->getTerminator());
+  Br->setCondition(ConstantInt::getFalse(Ctx));
+  Br->setSuccessor(1, SplitBB);
+  DVC.ForgetValue(Br);
+
+  EXPECT_FALSE(DVC.IsUnreachable(BBB));
+  ConstantInt *NewP = DVC.GetConstInt(P);
+  ASSERT_NE(NewP, nullptr);
+  EXPECT_EQ(NewP->getZExtValue(), 20u);
+}
+
 } // end anonymous namespace
