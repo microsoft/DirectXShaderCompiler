@@ -402,4 +402,37 @@ merge:
   EXPECT_EQ(NewP->getZExtValue(), 20u);
 }
 
+TEST(DxilValueCacheTest,
+     ForgetInstructionAfterResetUnknownsInvalidatesCachedUser) {
+  LLVMContext Ctx;
+  const char *IR = R"(
+define void @f(i32 %arg) {
+entry:
+  %x = or i32 %arg, 1
+  %cmp = icmp eq i32 %x, 0
+  ret void
+}
+)";
+  std::unique_ptr<Module> M = parseAssembly(Ctx, IR);
+  Function *F = M->getFunction("f");
+  ASSERT_NE(F, nullptr);
+
+  Instruction *X = findInstruction(*F, "x");
+  Instruction *Cmp = findInstruction(*F, "cmp");
+  ASSERT_NE(X, nullptr);
+  ASSERT_NE(Cmp, nullptr);
+
+  DxilValueCache DVC;
+  ConstantInt *CachedCmp = DVC.GetConstInt(Cmp);
+  ASSERT_NE(CachedCmp, nullptr);
+  ASSERT_EQ(CachedCmp->getZExtValue(), 0u);
+
+  // Evict unknown sentinel entries (including %x), then mutate and forget %x.
+  DVC.ResetUnknowns();
+  X->setOperand(1, ConstantInt::get(Type::getInt32Ty(Ctx), 0));
+  DVC.ForgetValue(X);
+
+  EXPECT_EQ(DVC.GetConstInt(Cmp), nullptr);
+}
+
 } // end anonymous namespace

@@ -55,7 +55,7 @@ struct DxilValueCache : public FunctionPass {
     bool Empty() const { return Map.empty(); }
     bool Seen(Value *v);
     void SetSentinel(Value *V);
-    void ResetUnknowns();
+    void ResetUnknowns(SmallVectorImpl<Value *> &Evicted);
     void ResetAll();
     void dump() const;
 
@@ -98,7 +98,7 @@ public:
   Value *GetValue(Value *V, DominatorTree *DT = nullptr);
   Constant *GetConstValue(Value *V, DominatorTree *DT = nullptr);
   ConstantInt *GetConstInt(Value *V, DominatorTree *DT = nullptr);
-  void ResetUnknowns() { Map.ResetUnknowns(); }
+  void ResetUnknowns();
   void ResetAll() { Map.ResetAll(); }
   void ForgetValue(Value *V);
   bool IsUnreachable(BasicBlock *BB, DominatorTree *DT = nullptr);

@@ -415,14 +415,18 @@ Value *DxilValueCache::WeakValueMap::GetSentinel(LLVMContext &Ctx) {
 
 void DxilValueCache::WeakValueMap::ResetAll() { Map.clear(); }
 
-void DxilValueCache::WeakValueMap::ResetUnknowns() {
+void DxilValueCache::WeakValueMap::ResetUnknowns(
+    SmallVectorImpl<Value *> &Evicted) {
   if (!Sentinel)
     return;
 
   for (auto it = Map.begin(); it != Map.end();) {
     auto nextIt = std::next(it);
-    if (it->second.Value == Sentinel.get())
+    if (it->second.Value == Sentinel.get()) {
+      if (!it->second.IsStale())
+        Evicted.push_back(it->second.Self);
       Map.erase(it);
+    }
     it = nextIt;
   }
 }
@@ -603,6 +607,16 @@ void DxilValueCache::ForgetDependents(Value *V) {
       if (TerminatorInst *Term = BB->getTerminator())
         ForgetTerminatorSuccessors(Term, Worklist, VisitedBlocks);
     }
+  }
+}
+
+void DxilValueCache::ResetUnknowns() {
+  SmallVector<Value *, 16> Evicted;
+  Map.ResetUnknowns(Evicted);
+  for (Value *V : Evicted) {
+    if (Map.Empty())
+      break;
+    ForgetDependents(V);
   }
 }
 
