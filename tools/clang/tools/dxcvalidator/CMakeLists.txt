@@ -19,5 +19,9 @@ add_clang_library(dxcvalidator
   dxcvalidator.cpp
   )
 
+if (WIN32)
+  add_dependencies(dxcvalidator DxcEtw)
+endif()
+
 target_compile_definitions(dxcvalidator
     PRIVATE VERSION_STRING_SUFFIX=" for ${CMAKE_SYSTEM_NAME}")
