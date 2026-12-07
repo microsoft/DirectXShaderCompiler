@@ -68,6 +68,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#8494](https://github.com/microsoft/DirectXShaderCompiler/issues/8494).
 - Added `BFloat16` to the ComponentType enum in DxilConstants and the linalg
   header [#8722](https://github.com/microsoft/DirectXShaderCompiler/issues/8722).
+- Fixed invalid debug info for LinAlg matrix handles, which previously used an
+  uninitialized DWARF encoding that could make disassembled DXIL fail to
+  reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
 
 #### HLSL Language
 
