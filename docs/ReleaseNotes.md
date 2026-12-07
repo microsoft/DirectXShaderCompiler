@@ -141,7 +141,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Validation now requires the handle operand of `dx.op.annotateHandle`,
   `dx.op.annotateNodeHandle` and `dx.op.annotateNodeRecordHandle` to come
   directly from an operation that creates the handle, rejecting `phi` or `select`
-  merges, `undef` and `zeroinitializer`.
+  merges, `undef` and `zeroinitializer`
+  [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
