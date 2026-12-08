@@ -12655,32 +12655,33 @@ SpirvInstruction *SpirvEmitter::processIntrinsicLit(const CallExpr *callExpr) {
   // (ambient, diffuse, specular, 1) where:
   // ambient  = 1.
   // diffuse  = (n_dot_l < 0) ? 0 : n_dot_l
-  // specular = (n_dot_l < 0 || n_dot_h < 0) ? 0 : ((n_dot_h) * m)
+  // specular = (n_dot_l < 0 || n_dot_h < 0) ? 0 : pow(n_dot_h, m)
   auto *nDotL = doExpr(callExpr->getArg(0));
   auto *nDotH = doExpr(callExpr->getArg(1));
   auto *m = doExpr(callExpr->getArg(2));
   const auto loc = callExpr->getExprLoc();
   const auto range = callExpr->getSourceRange();
-  const QualType floatType = astContext.FloatTy;
-  const QualType boolType = astContext.BoolTy;
-  SpirvInstruction *floatZero =
-      spvBuilder.getConstantFloat(astContext.FloatTy, llvm::APFloat(0.0f));
-  SpirvInstruction *floatOne =
-      spvBuilder.getConstantFloat(astContext.FloatTy, llvm::APFloat(1.0f));
   const QualType retType = callExpr->getType();
+  QualType elemType = {};
+  if (!isVectorType(retType, &elemType) || !elemType->isFloatingType()) {
+    emitError("invalid argument type passed to lit intrinsic function", loc);
+    return nullptr;
+  }
+  const QualType boolType = astContext.BoolTy;
+  SpirvInstruction *zero = getValueZero(elemType);
+  SpirvInstruction *one = getValueOne(elemType);
   auto *diffuse = spvBuilder.createGLSLExtInst(
-      floatType, GLSLstd450::GLSLstd450FMax, {floatZero, nDotL}, loc, range);
-  auto *min = spvBuilder.createGLSLExtInst(
-      floatType, GLSLstd450::GLSLstd450FMin, {nDotL, nDotH}, loc, range);
+      elemType, GLSLstd450::GLSLstd450FMax, {zero, nDotL}, loc, range);
+  auto *min = spvBuilder.createGLSLExtInst(elemType, GLSLstd450::GLSLstd450FMin,
+                                           {nDotL, nDotH}, loc, range);
   auto *isNeg = spvBuilder.createBinaryOp(spv::Op::OpFOrdLessThan, boolType,
-                                          min, floatZero, loc, range);
-  auto *mul = spvBuilder.createBinaryOp(spv::Op::OpFMul, floatType, nDotH, m,
-                                        loc, range);
+                                          min, zero, loc, range);
+  auto *pow = spvBuilder.createGLSLExtInst(elemType, GLSLstd450::GLSLstd450Pow,
+                                           {nDotH, m}, loc, range);
   auto *specular =
-      spvBuilder.createSelect(floatType, isNeg, floatZero, mul, loc, range);
+      spvBuilder.createSelect(elemType, isNeg, zero, pow, loc, range);
   return spvBuilder.createCompositeConstruct(
-      retType, {floatOne, diffuse, specular, floatOne}, callExpr->getLocEnd(),
-      range);
+      retType, {one, diffuse, specular, one}, callExpr->getLocEnd(), range);
 }
 
 SpirvInstruction *

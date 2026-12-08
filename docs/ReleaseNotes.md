@@ -61,6 +61,9 @@ The included licenses apply to the following files:
   with `-fvk-invert-y`.
 - SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
   integer storage.
+- `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
+   and possibly altering the output of shaders that made use of it. 
+- `lit`'s `half` overload no longer produces invalid SPIR-V.
 
 Place release notes for the upcoming release below this line and remove this
 line upon naming the release. Refer to previous for appropriate section names.
@@ -84,6 +87,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#8494](https://github.com/microsoft/DirectXShaderCompiler/issues/8494).
 - Added `BFloat16` to the ComponentType enum in DxilConstants and the linalg
   header [#8722](https://github.com/microsoft/DirectXShaderCompiler/issues/8722).
+- Fixed invalid debug info for LinAlg matrix handles, which previously used an
+  uninitialized DWARF encoding that could make disassembled DXIL fail to
+  reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
 
 #### HLSL Language
 
@@ -142,6 +148,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed shader reflection dropping leading characters from user-defined struct type names.
 - Fixed an optimizer crash when scalarizing an out-of-bounds vector access
   [#8940](https://github.com/microsoft/DirectXShaderCompiler/issues/8940).
+- Fixed an assertion in assertion-enabled builds when a `vk::binding` attribute
+  uses a constant and is followed by a function definition.
 - Fixed members following a merged bitfield reading the wrong value when a
   struct is flat-converted
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
@@ -151,9 +159,16 @@ line upon naming the release. Refer to previous for appropriate section names.
   after bit-tracking dead code elimination.
 - Fixed an optimizer miscompile where selects of bitwise-not values guarded by
   signed less-than or unsigned compares were treated as a signed minimum.
+- Non-bool `SV_CullPrimitive` mesh shader outputs are now a front-end error for
+  both DXIL and SPIR-V, instead of a DXIL validation error and invalid SPIR-V.
 - Fixed incorrect shader results caused by stale overflow, exactness, and
   fast-math flags after merging equivalent code from both sides of a branch.
 - Reject root signatures with invalid shader visibility values.
+- Validation now requires the handle operand of `dx.op.annotateHandle`,
+  `dx.op.annotateNodeHandle` and `dx.op.annotateNodeRecordHandle` to come
+  directly from an operation that creates the handle, rejecting `phi` or `select`
+  merges, `undef` and `zeroinitializer`
+  [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
