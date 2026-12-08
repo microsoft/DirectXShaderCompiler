@@ -5110,8 +5110,8 @@ void DeclResultIdMapper::warnOnIgnoredEntryPointDecorations(
   for (const auto *attr : entryDecl->attrs()) {
     if (isa<VKDecorateExtAttr>(attr) || isa<VKDecorateIdExtAttr>(attr) ||
         isa<VKDecorateStringExtAttr>(attr)) {
-      emitWarning("inline SPIR-V decorations on an entry point apply only to a "
-                  "return value that is not a struct, so they are ignored",
+      emitWarning("inline SPIR-V decorations on this entry point were not "
+                  "applied to a stage variable, so they are ignored",
                   attr->getLocation());
       return;
     }

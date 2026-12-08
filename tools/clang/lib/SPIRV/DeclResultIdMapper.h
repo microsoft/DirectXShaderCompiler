@@ -592,8 +592,7 @@ public:
                                   SpirvFunction *targetFunc);
 
   /// Warns if inline-SPIR-V decoration attributes on the entry point were not
-  /// applied. They are applied only to the stage variable of a non-struct
-  /// return value.
+  /// applied to any stage variable.
   void warnOnIgnoredEntryPointDecorations(const FunctionDecl *entryDecl);
 
   /// \brief Creates instructions to load the value of output stage variable
