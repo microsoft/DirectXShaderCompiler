@@ -4196,7 +4196,20 @@ private:
         recordDecl = m_ThreadNodeOutputRecordsTemplateDecl->getTemplatedDecl();
       }
 #ifdef ENABLE_SPIRV_CODEGEN
-      else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
+      else if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
+               kind == AR_OBJECT_VK_SUBPASS_INPUT_MS) {
+        DeclContext *declContext = m_context->getTranslationUnitDecl();
+        if (m_sema->getLangOpts().HLSLVersion >= hlsl::LangStd::v202x) {
+          if (!m_vkNSDecl)
+            continue;
+          declContext = m_vkNSDecl;
+        }
+        recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
+            *m_context, declContext, typeName, templateArgCount,
+            float4TypeSourceInfo, Attr);
+        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
+            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
+      } else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
         if (!m_vkNSDecl)
           continue;
         recordDecl =
@@ -4275,12 +4288,6 @@ private:
       }
       m_objectTypeDecls[i] = recordDecl;
       m_objectTypeDeclsMap.push_back(std::make_pair(recordDecl, i));
-#ifdef ENABLE_SPIRV_CODEGEN
-      if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
-          kind == AR_OBJECT_VK_SUBPASS_INPUT_MS)
-        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
-            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
-#endif // ENABLE_SPIRV_CODEGEN
     }
 
     // Create an alias for SamplerState. 'sampler' is very commonly used.

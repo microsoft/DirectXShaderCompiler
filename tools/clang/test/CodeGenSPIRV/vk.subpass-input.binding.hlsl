@@ -1,4 +1,12 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -HV 202x -fcgl %s -spirv | FileCheck %s
+
+#if __HLSL_VERSION > 2021
+using vk::SubpassInput;
+typedef vk::SubpassInput<float4> InputAlias;
+#else
+typedef SubpassInput<float4> InputAlias;
+#endif
 
 // CHECK: OpDecorate %SI0 InputAttachmentIndex 0
 // CHECK: OpDecorate %SI1 InputAttachmentIndex 1
@@ -25,7 +33,7 @@ SubpassInput SI0;
 SubpassInput SI1;
 
 [[vk::input_attachment_index(2), vk::binding(5, 3)]]
-SubpassInput SI2;
+InputAlias SI2;
 
 SubpassInput SI3;
 
