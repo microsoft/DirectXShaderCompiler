@@ -156,6 +156,12 @@ line upon naming the release. Refer to previous for appropriate section names.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
+#### SPIR-V
+
+- SPIR-V debug info for mesh shader output writes now points to the
+  assignment rather than to the output declaration
+  [#8057](https://github.com/microsoft/DirectXShaderCompiler/pull/8057).
+
 ### Upcoming Preview Release
 
 These changes apply to experimental preview shader models only and will not be
