@@ -70,6 +70,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
 - Fixed an assertion in assertion-enabled builds when a `vk::binding` attribute
   uses a constant and is followed by a function definition.
+- Fixed an optimizer miscompile where floating-point additions of signed
+  integer-to-float conversions were folded into integer additions even when the
+  floating-point type lacked enough precision to represent the integer sum.
 
 ### Upcoming Preview Release
 
