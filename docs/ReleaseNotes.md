@@ -72,7 +72,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   uses a constant and is followed by a function definition.
 - Fixed an optimizer miscompile where floating-point additions of signed
   integer-to-float conversions were folded into integer additions even when the
-  floating-point type lacked enough precision to represent the integer sum.
+  floating-point type lacked enough precision to represent the integer operands
+  without rounding.
 
 ### Upcoming Preview Release
 
