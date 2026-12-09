@@ -156,6 +156,11 @@ line upon naming the release. Refer to previous for appropriate section names.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
+#### Other Changes
+
+- Removed the `-scopenested` and `-scopenestinfo` passes and their scope-nesting
+  helper APIs from the DXIL converter library.
+
 ### Upcoming Preview Release
 
 These changes apply to experimental preview shader models only and will not be

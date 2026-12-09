@@ -12,8 +12,6 @@
 
 #include "DxilConvPasses/DxilCleanup.h"
 #include "DxilConvPasses/NormalizeDxil.h"
-#include "DxilConvPasses/ScopeNestInfo.h"
-#include "DxilConvPasses/ScopeNestedCFG.h"
 #include "dxc/Support/Global.h"
 #include "dxc/Support/WinIncludes.h"
 
@@ -23,8 +21,6 @@ using namespace llvm;
 
 // Place to put our private pass initialization for opt.exe.
 void __cdecl initializeDxilConvPasses(PassRegistry &Registry) {
-  initializeScopeNestedCFGPass(Registry);
-  initializeScopeNestInfoWrapperPassPass(Registry);
   initializeNormalizeDxilPassPass(Registry);
   initializeDxilCleanupPass(Registry);
 }
