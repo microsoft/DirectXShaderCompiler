@@ -155,6 +155,10 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- Fixed flat conversions, splats, and aggregate initializer lists treating a
+  bitfield as its whole storage unit, which read wrong values and, on SPIR-V,
+  emitted an out-of-bounds member index
+  [#7074](https://github.com/microsoft/DirectXShaderCompiler/issues/7074).
 
 ### Upcoming Preview Release
 
