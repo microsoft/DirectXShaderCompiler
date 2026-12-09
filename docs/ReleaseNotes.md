@@ -156,6 +156,12 @@ line upon naming the release. Refer to previous for appropriate section names.
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
 
+#### SPIR-V
+
+- SPIR-V debug info now emits a lexical scope for `for` loops, so variables
+  declared in the loop header are scoped to the loop
+  [#8514](https://github.com/microsoft/DirectXShaderCompiler/issues/8514).
+
 ### Upcoming Preview Release
 
 These changes apply to experimental preview shader models only and will not be
