@@ -392,8 +392,18 @@ Value *DxilValueCache::WeakValueMap::Lookup(const Value *V) const {
   return Result;
 }
 
+DxilValueCache::WeakValueMap::WeakValueMap(DxilValueCache *DVC) : DVC(DVC) {}
+
+void DxilValueCache::WeakValueMap::ValueVH::allUsesReplacedWith(
+    Value * /*New*/) {
+  Value *Old = getValPtr();
+  setValPtr(nullptr);
+  if (DVC && Old)
+    DVC->ForgetDependents(Old);
+}
+
 void DxilValueCache::WeakValueMap::SetSentinel(Value *Key) {
-  Map[Key].Set(Key, GetSentinel(Key->getContext()));
+  Map[Key].Set(Key, GetSentinel(Key->getContext()), DVC);
 }
 
 Value *DxilValueCache::WeakValueMap::GetSentinel(LLVMContext &Ctx) {
@@ -405,14 +415,18 @@ Value *DxilValueCache::WeakValueMap::GetSentinel(LLVMContext &Ctx) {
 
 void DxilValueCache::WeakValueMap::ResetAll() { Map.clear(); }
 
-void DxilValueCache::WeakValueMap::ResetUnknowns() {
+void DxilValueCache::WeakValueMap::ResetUnknowns(
+    SmallVectorImpl<Value *> &Evicted) {
   if (!Sentinel)
     return;
 
   for (auto it = Map.begin(); it != Map.end();) {
     auto nextIt = std::next(it);
-    if (it->second.Value == Sentinel.get())
+    if (it->second.Value == Sentinel.get()) {
+      if (!it->second.IsStale())
+        Evicted.push_back(it->second.Self);
       Map.erase(it);
+    }
     it = nextIt;
   }
 }
@@ -474,8 +488,10 @@ void DxilValueCache::WeakValueMap::dump() const {
 }
 
 void DxilValueCache::WeakValueMap::Set(Value *Key, Value *V) {
-  Map[Key].Set(Key, V);
+  Map[Key].Set(Key, V, DVC);
 }
+
+bool DxilValueCache::WeakValueMap::Erase(Value *V) { return Map.erase(V); }
 
 // If there's a cached value, return it. Otherwise, return
 // the value itself.
@@ -485,7 +501,7 @@ Value *DxilValueCache::TryGetCachedValue(Value *V) {
   return V;
 }
 
-DxilValueCache::DxilValueCache() : FunctionPass(ID) {
+DxilValueCache::DxilValueCache() : FunctionPass(ID), Map(this) {
   initializeDxilValueCachePass(*PassRegistry::getPassRegistry());
 }
 
@@ -538,6 +554,93 @@ ConstantInt *DxilValueCache::GetConstInt(Value *V, DominatorTree *DT) {
 bool DxilValueCache::IsUnreachable(BasicBlock *BB, DominatorTree *DT) {
   ProcessValue(BB, DT);
   return IsUnreachable_(BB);
+}
+
+void DxilValueCache::ForgetTerminatorSuccessors(
+    TerminatorInst *Term, SmallVectorImpl<Value *> &Worklist,
+    SmallPtrSetImpl<BasicBlock *> &VisitedBlocks) {
+  BasicBlock *BB = Term->getParent();
+  for (unsigned i = 0, e = Term->getNumSuccessors(); i != e; ++i) {
+    BasicBlock *Succ = Term->getSuccessor(i);
+    for (BasicBlock::iterator BI = Succ->begin(), BE = Succ->end(); BI != BE;
+         ++BI) {
+      PHINode *PN = dyn_cast<PHINode>(BI);
+      if (!PN)
+        break;
+      if (Map.Erase(PN))
+        Worklist.push_back(PN);
+    }
+    if (IsUnreachable_(Succ) || Succ->getUniquePredecessor() == BB) {
+      Map.Erase(Succ);
+      if (VisitedBlocks.insert(Succ).second)
+        Worklist.push_back(Succ);
+    }
+  }
+}
+
+void DxilValueCache::ForgetDependents(ArrayRef<Value *> Values) {
+  SmallVector<Value *, 16> Worklist;
+  SmallPtrSet<BasicBlock *, 8> VisitedBlocks;
+  for (Value *V : Values) {
+    if (BasicBlock *BB = dyn_cast<BasicBlock>(V))
+      if (!VisitedBlocks.insert(BB).second)
+        continue;
+    Worklist.push_back(V);
+  }
+
+  while (!Worklist.empty()) {
+    Value *Curr = Worklist.pop_back_val();
+    if (Instruction *I = dyn_cast<Instruction>(Curr)) {
+      for (User *U : I->users()) {
+        if (Instruction *UI = dyn_cast<Instruction>(U)) {
+          if (Map.Erase(UI))
+            Worklist.push_back(UI);
+          else if (TerminatorInst *Term = dyn_cast<TerminatorInst>(UI))
+            ForgetTerminatorSuccessors(Term, Worklist, VisitedBlocks);
+        }
+      }
+
+      if (TerminatorInst *Term = dyn_cast<TerminatorInst>(I))
+        ForgetTerminatorSuccessors(Term, Worklist, VisitedBlocks);
+    } else if (BasicBlock *BB = dyn_cast<BasicBlock>(Curr)) {
+      for (Instruction &I : *BB)
+        if (Map.Erase(&I))
+          Worklist.push_back(&I);
+
+      if (TerminatorInst *Term = BB->getTerminator())
+        ForgetTerminatorSuccessors(Term, Worklist, VisitedBlocks);
+    }
+  }
+}
+
+void DxilValueCache::ResetUnknowns() {
+  SmallVector<Value *, 16> Evicted;
+  Map.ResetUnknowns(Evicted);
+  if (!Map.Empty() && !Evicted.empty())
+    ForgetDependents(Evicted);
+}
+
+void DxilValueCache::ForgetValues(ArrayRef<Value *> Values) {
+  if (Map.Empty())
+    return;
+
+  SmallVector<Value *, 16> Seeds;
+  for (Value *V : Values) {
+    if (isa<TerminatorInst>(V) || isa<BasicBlock>(V)) {
+      // Even if not in Map, a block or terminator can have cached dependents
+      // (e.g., instructions in the block, or successor PHIs and reachability).
+      Map.Erase(V);
+      Seeds.push_back(V);
+    } else if (isa<Instruction>(V)) {
+      // Non-terminator instructions that are not in Map cannot have cached
+      // dependents, so skip them.
+      if (Map.Erase(V))
+        Seeds.push_back(V);
+    }
+  }
+
+  if (!Seeds.empty())
+    ForgetDependents(Seeds);
 }
 
 LLVM_DUMP_METHOD
