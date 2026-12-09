@@ -155,6 +155,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- SPIR-V: Fixed an entry point with `[[vk::ext_decorate]]` producing SPIR-V that
+  failed validation at `-Od`
+  [#8719](https://github.com/microsoft/DirectXShaderCompiler/pull/8719).
 
 ### Upcoming Preview Release
 
