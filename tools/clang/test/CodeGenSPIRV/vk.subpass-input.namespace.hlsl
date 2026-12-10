@@ -59,7 +59,7 @@ void PassLegacyAliases(::SubpassInput<float> input,
   AcceptQualified(input, ms);
 }
 
-// Explicit imports must refer to the same templates as the implicit imports.
+// Reimports must refer to the same templates as the global declarations.
 using vk::SubpassInput;
 using vk::SubpassInputMS;
 #endif

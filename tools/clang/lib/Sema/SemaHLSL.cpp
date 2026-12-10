@@ -4200,26 +4200,31 @@ private:
                kind == AR_OBJECT_VK_SUBPASS_INPUT_MS) {
         if (!m_vkNSDecl)
           continue;
+        DeclContext *TU = m_context->getTranslationUnitDecl();
+        bool isLegacy =
+            m_sema->getLangOpts().HLSLVersion < hlsl::LangStd::v202x;
+        // Keep the associated namespace global for legacy ADL.
+        DeclContext *declContext = isLegacy ? TU : m_vkNSDecl;
         recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
-            *m_context, m_vkNSDecl, typeName, templateArgCount,
+            *m_context, declContext, typeName, templateArgCount,
             float4TypeSourceInfo, Attr);
         recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
             *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
-        if (m_sema->getLangOpts().HLSLVersion < hlsl::LangStd::v202x) {
-          DeclContext *TU = m_context->getTranslationUnitDecl();
-          auto UD = UsingDecl::Create(
-              *m_context, m_context->getTranslationUnitDecl(), SourceLocation(),
-              NestedNameSpecifierLoc(),
+        if (isLegacy) {
+          NestedNameSpecifierLocBuilder qualifier;
+          qualifier.MakeGlobal(*m_context, SourceLocation());
+          UsingDecl *UD = UsingDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(),
+              qualifier.getWithLocInContext(*m_context),
               DeclarationNameInfo(recordDecl->getDeclName(), SourceLocation()),
               false);
           UD->setImplicit();
-          auto *Shadow =
-              UsingShadowDecl::Create(*m_context, TU, SourceLocation(), UD,
-                                      recordDecl->getDescribedClassTemplate());
-          Shadow->setImplicit();
+          UsingShadowDecl *Shadow = UsingShadowDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(), UD,
+              recordDecl->getDescribedClassTemplate());
           UD->addShadowDecl(Shadow);
-          TU->addDecl(UD);
-          TU->addDecl(Shadow);
+          m_vkNSDecl->addDecl(UD);
+          m_vkNSDecl->addDecl(Shadow);
         }
       } else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
         if (!m_vkNSDecl)
