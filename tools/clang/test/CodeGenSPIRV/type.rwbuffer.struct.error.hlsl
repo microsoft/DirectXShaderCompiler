@@ -1,15 +1,13 @@
-// RUN: not %dxc -T vs_6_0 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
+// RUN: %dxc -T vs_6_0 -E main %s -spirv -verify
 
 struct S {
   float a;
   float b;
 };
 
-// CHECK: error: elements of typed buffers and textures must be scalars or vectors
-RWBuffer<S> MyRWBuffer;
+RWBuffer<S> MyRWBuffer; // expected-error{{elements of typed buffers and textures must be scalars or vectors}}
 
-// CHECK: error: elements of typed buffers and textures must be scalars or vectors
-RasterizerOrderedBuffer<S> MyROVBuffer;
+RasterizerOrderedBuffer<S> MyROVBuffer; // expected-error{{elements of typed buffers and textures must be scalars or vectors}}
 
 float4 main() : A {
   return 1.0;

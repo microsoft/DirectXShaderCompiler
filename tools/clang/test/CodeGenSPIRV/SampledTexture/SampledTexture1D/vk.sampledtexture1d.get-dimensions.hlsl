@@ -1,5 +1,5 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s
-// RUN: not %dxc -T ps_6_0 -E main -fcgl  %s -spirv -DERROR 2>&1 | FileCheck %s --check-prefix=ERROR
+// RUN: %dxc -T ps_6_0 -E main %s -spirv -DERROR -verify
 
 // CHECK: OpCapability ImageQuery
 
@@ -66,10 +66,12 @@ void main() {
   tex1d.GetDimensions(mipLevel, i_width, i_numLevels);
 
 #ifdef ERROR
-// ERROR: error: no matching member function for call to 'GetDimensions'
-  tex1d.GetDimensions(mipLevel, 0, height, numLevels);
+  tex1d.GetDimensions(mipLevel, 0, height, numLevels); // expected-error{{no matching member function for call to 'GetDimensions'}}
+  // expected-note@-1{{candidate function template not viable: requires single argument 'width', but 4 arguments were provided}}
+  // expected-note@-2{{candidate function template not viable: requires 3 arguments, but 4 were provided}}
 
-// ERROR: error: no matching member function for call to 'GetDimensions'
-  tex1d.GetDimensions(width, 20);
+  tex1d.GetDimensions(width, 20); // expected-error{{no matching member function for call to 'GetDimensions'}}
+  // expected-note@-1{{candidate function template not viable: requires single argument 'width', but 2 arguments were provided}}
+  // expected-note@-2{{candidate function template not viable: requires 3 arguments, but 2 were provided}}
 #endif
 }

@@ -1,6 +1,4 @@
-// RUN: not %dxc -T ms_6_5 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
-
-// CHECK: 17:9: error: 'indices' object must be an out parameter
+// RUN: %dxc -T ms_6_5 -E main %s -spirv -verify
 
 struct MeshPerVertex {
     float4 position : SV_Position;
@@ -14,6 +12,6 @@ struct MeshPerVertex {
 [numthreads(NUM_THREADS, 1, 1)]
 void main(
         out vertices MeshPerVertex verts[MAX_VERT],
-        in indices uint3 primitiveInd[MAX_PRIM])
+        in indices uint3 primitiveInd[MAX_PRIM]) // expected-error{{'indices' object must be an out parameter}}
 {
 }

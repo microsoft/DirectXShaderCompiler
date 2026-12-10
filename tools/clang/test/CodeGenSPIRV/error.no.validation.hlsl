@@ -1,4 +1,5 @@
 // RUN: not %dxc -T cs_6_6 -E main -enable-16bit-types %s -spirv 2>&1 | FileCheck %s
+// RUN: %dxc -T cs_6_6 -E main -enable-16bit-types %s -spirv -verify
 
 // This test is to make sure if the SPIR-V code generation returned an
 // error, the compilation fails, but the validation is not run.
@@ -13,8 +14,7 @@ struct S {
   float a;
 };
 
-// CHECK: error: elements of typed buffers and textures must be scalars or vectors
-RWBuffer<S> buff;
+RWBuffer<S> buff; // expected-error{{elements of typed buffers and textures must be scalars or vectors}}
 
 [numthreads(1, 1, 1)]
 void main() {
