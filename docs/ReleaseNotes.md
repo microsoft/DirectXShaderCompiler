@@ -155,6 +155,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- Fixed an out-of-bounds read when compiling a geometry shader whose stream
+  output element type is an empty struct
+  [#9173](https://github.com/microsoft/DirectXShaderCompiler/issues/9173).
 
 ### Upcoming Preview Release
 
