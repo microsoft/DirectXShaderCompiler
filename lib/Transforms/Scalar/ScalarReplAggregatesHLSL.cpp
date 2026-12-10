@@ -5789,14 +5789,15 @@ void SROA_Parameter_HLSL::flattenArgument(
     I->eraseFromParent();
 
   unsigned endArgIndex = FlatAnnotationList.size();
-  if (bForParam && startArgIndex < endArgIndex) {
-    DxilParamInputQual inputQual = paramAnnotation.GetParamInputQual();
-    if (inputQual == DxilParamInputQual::OutStream0 ||
-        inputQual == DxilParamInputQual::OutStream1 ||
-        inputQual == DxilParamInputQual::OutStream2 ||
-        inputQual == DxilParamInputQual::OutStream3)
-      startArgIndex++;
+  // For a stream output the first entry is the stream object itself, so
+  // semantics start after it. An empty element type adds nothing after it.
+  if (bForParam && (inputQual == DxilParamInputQual::OutStream0 ||
+                    inputQual == DxilParamInputQual::OutStream1 ||
+                    inputQual == DxilParamInputQual::OutStream2 ||
+                    inputQual == DxilParamInputQual::OutStream3))
+    startArgIndex++;
 
+  if (bForParam && startArgIndex < endArgIndex) {
     DxilParameterAnnotation &flatParamAnnotation =
         FlatAnnotationList[startArgIndex];
     const std::string &semantic = flatParamAnnotation.GetSemanticString();
