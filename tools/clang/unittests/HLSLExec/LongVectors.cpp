@@ -1859,9 +1859,6 @@ public:
               OverrideInputSize);
       }
 
-#ifdef _HLK_CONF
-      FailIfRequirementsNotMet = true;
-#endif
       WEX::TestExecution::RuntimeParameters::TryGetValue(
           L"FailIfRequirementsNotMet", FailIfRequirementsNotMet);
 
@@ -1940,7 +1937,11 @@ public:
 
 protected:
   CComPtr<ID3D12Device> D3DDevice;
+#ifdef _HLK_CONF
+  bool FailIfRequirementsNotMet = true;
+#else
   bool FailIfRequirementsNotMet = false;
+#endif
 
 private:
   bool Initialized = false;
