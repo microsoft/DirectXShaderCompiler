@@ -1,4 +1,11 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s --implicit-check-not="OpCapability StorageImageMultisample"
+// RUN: %dxc -T ps_6_0 -E main -HV 2016 -fcgl %s -spirv | FileCheck %s --implicit-check-not="OpCapability StorageImageMultisample"
+// RUN: %dxc -T ps_6_0 -E main -HV 2017 -fcgl %s -spirv | FileCheck %s --implicit-check-not="OpCapability StorageImageMultisample"
+// RUN: %dxc -T ps_6_0 -E main -HV 2018 -fcgl %s -spirv | FileCheck %s --implicit-check-not="OpCapability StorageImageMultisample"
+// RUN: %dxc -T ps_6_0 -E main -HV 202x -fcgl %s -spirv | FileCheck %s --implicit-check-not="OpCapability StorageImageMultisample"
+
+using vk::SubpassInput;
+using vk::SubpassInputMS;
 
 // SubpassInputMS must not require the StorageImageMultisample capability.
 // CHECK: OpCapability InputAttachment

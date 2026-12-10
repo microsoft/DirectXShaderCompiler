@@ -5056,8 +5056,8 @@ SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
   // The result type of an OpImageFetch must be a vec4 of float or int.
   const auto type = object->getType();
   assert(isBuffer(type) || isRWBuffer(type) || isTexture(type) ||
-         isRWTexture(type) || isSubpassInput(type) || isSubpassInputMS(type) ||
-         isSampledTexture(type));
+         isRWTexture(type) || hlsl::IsHLSLSubpassInputType(type) ||
+         hlsl::IsHLSLSubpassInputMSType(type) || isSampledTexture(type));
 
   const bool doFetch =
       isBuffer(type) || isTexture(type) || isSampledTexture(type);
@@ -5072,7 +5072,8 @@ SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
 
   // For Texture2DMS and Texture2DMSArray, Sample must be used rather than Lod.
   SpirvInstruction *sampleNumber = nullptr;
-  if (isSampledTextureMS(type) || isTextureMS(type) || isSubpassInputMS(type)) {
+  if (isSampledTextureMS(type) || isTextureMS(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type)) {
     sampleNumber = lod;
     lod = nullptr;
   }

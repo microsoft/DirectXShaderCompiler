@@ -524,6 +524,20 @@ bool IsHLSLStreamOutputType(QualType type) {
   return false;
 }
 
+bool IsHLSLSubpassInputType(QualType type) {
+  if (const HLSLVkSubpassInputAttr *Attr =
+          getAttr<HLSLVkSubpassInputAttr>(type))
+    return !Attr->getIsMultiSampled();
+  return false;
+}
+
+bool IsHLSLSubpassInputMSType(QualType type) {
+  if (const HLSLVkSubpassInputAttr *Attr =
+          getAttr<HLSLVkSubpassInputAttr>(type))
+    return Attr->getIsMultiSampled();
+  return false;
+}
+
 bool IsHLSLResourceType(clang::QualType type) {
   if (getAttr<HLSLResourceAttr>(type))
     return true;

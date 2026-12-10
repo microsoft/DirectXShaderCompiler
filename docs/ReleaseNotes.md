@@ -29,6 +29,8 @@ The included licenses apply to the following files:
 
 #### SPIR-V
 
+- Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
+  202x, preserving their global names in earlier language versions.
 - Fixed stencil export execution modes and invalid resource values in non-void
   function fallthrough blocks to satisfy newer SPIR-V validation.
 - Updated SPIR-V validation rejects structs containing `RayQuery` members.

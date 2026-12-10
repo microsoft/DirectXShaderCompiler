@@ -903,6 +903,18 @@ LowerTypeVisitor::lowerResourceType(QualType type, SpirvLayoutRule rule,
   assert(recordType);
   const llvm::StringRef name = recordType->getDecl()->getName();
 
+  if (hlsl::IsHLSLSubpassInputType(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type)) {
+    const auto sampledType = hlsl::GetHLSLResourceResultType(type);
+    return spvContext.getImageType(
+        lowerType(getElementType(astContext, sampledType), rule,
+                  /*isRowMajor*/ llvm::None, srcLoc),
+        spv::Dim::SubpassData, ImageType::WithDepth::Unknown,
+        /*isArrayed=*/false,
+        /*isMultipleSampled=*/hlsl::IsHLSLSubpassInputMSType(type),
+        ImageType::WithSampler::No, spv::ImageFormat::Unknown);
+  }
+
   if (isTypeInVkNamespace(recordType)) {
     return lowerVkTypeInVkNamespace(type, name, rule, isRowMajor, srcLoc);
   }
@@ -1157,17 +1169,6 @@ LowerTypeVisitor::lowerResourceType(QualType type, SpirvLayoutRule rule,
   if (hlsl::IsHLSLStreamOutputType(type)) {
     return lowerType(hlsl::GetHLSLResourceResultType(type), rule,
                      /*isRowMajor*/ llvm::None, srcLoc);
-  }
-
-  if (isSubpassInput(type) || isSubpassInputMS(type)) {
-    const auto sampledType = hlsl::GetHLSLResourceResultType(type);
-    return spvContext.getImageType(
-        lowerType(getElementType(astContext, sampledType), rule,
-                  /*isRowMajor*/ llvm::None, srcLoc),
-        spv::Dim::SubpassData, ImageType::WithDepth::Unknown,
-        /*isArrayed=*/false,
-        /*isMultipleSampled=*/isSubpassInputMS(type),
-        ImageType::WithSampler::No, spv::ImageFormat::Unknown);
   }
 
   return nullptr;

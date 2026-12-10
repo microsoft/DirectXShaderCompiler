@@ -191,6 +191,7 @@ pixel shader:
 
 .. code:: hlsl
 
+  namespace vk {
   class SubpassInput<T> {
     T SubpassLoad();
   };
@@ -198,6 +199,7 @@ pixel shader:
   class SubpassInputMS<T> {
     T SubpassLoad(int sampleIndex);
   };
+  }
 
 In the above, ``T`` is a scalar or vector type. If omitted, it will defaults to
 ``float4``.
@@ -211,7 +213,7 @@ For example:
 
 .. code:: hlsl
 
-  [[vk::input_attachment_index(i)]] SubpassInput input;
+  [[vk::input_attachment_index(i)]] vk::SubpassInput input;
 
 A ``vk::input_attachment_index`` of ``i`` selects the ith entry in the input
 pass list. A subpass input without a ``vk::input_attachment_index`` will be
@@ -366,7 +368,7 @@ The namespace ``vk`` will be used for all Vulkan attributes:
   Allowed on global variables of boolean/integer/float types.
 - ``input_attachment_index(X)``: To associate the Xth entry in the input pass
   list to the annotated object. Only allowed on objects whose type are
-  ``SubpassInput`` or ``SubpassInputMS``.
+  ``vk::SubpassInput`` or ``vk::SubpassInputMS``.
 - ``builtin("X")``: For specifying an entity should be translated into a certain
   Vulkan builtin variable. Allowed on function parameters, function returns,
   and struct fields.

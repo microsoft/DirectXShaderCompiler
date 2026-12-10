@@ -4196,7 +4196,37 @@ private:
         recordDecl = m_ThreadNodeOutputRecordsTemplateDecl->getTemplatedDecl();
       }
 #ifdef ENABLE_SPIRV_CODEGEN
-      else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
+      else if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
+               kind == AR_OBJECT_VK_SUBPASS_INPUT_MS) {
+        if (!m_vkNSDecl)
+          continue;
+        DeclContext *TU = m_context->getTranslationUnitDecl();
+        bool isLegacy =
+            m_sema->getLangOpts().HLSLVersion < hlsl::LangStd::v202x;
+        // Keep the associated namespace global for legacy ADL.
+        DeclContext *declContext = isLegacy ? TU : m_vkNSDecl;
+        recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
+            *m_context, declContext, typeName, templateArgCount,
+            float4TypeSourceInfo, Attr);
+        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
+            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
+        if (isLegacy) {
+          NestedNameSpecifierLocBuilder qualifier;
+          qualifier.MakeGlobal(*m_context, SourceLocation());
+          UsingDecl *UD = UsingDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(),
+              qualifier.getWithLocInContext(*m_context),
+              DeclarationNameInfo(recordDecl->getDeclName(), SourceLocation()),
+              false);
+          UD->setImplicit();
+          UsingShadowDecl *Shadow = UsingShadowDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(), UD,
+              recordDecl->getDescribedClassTemplate());
+          UD->addShadowDecl(Shadow);
+          m_vkNSDecl->addDecl(UD);
+          m_vkNSDecl->addDecl(Shadow);
+        }
+      } else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
         if (!m_vkNSDecl)
           continue;
         recordDecl =
@@ -4275,12 +4305,6 @@ private:
       }
       m_objectTypeDecls[i] = recordDecl;
       m_objectTypeDeclsMap.push_back(std::make_pair(recordDecl, i));
-#ifdef ENABLE_SPIRV_CODEGEN
-      if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
-          kind == AR_OBJECT_VK_SUBPASS_INPUT_MS)
-        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
-            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
-#endif // ENABLE_SPIRV_CODEGEN
     }
 
     // Create an alias for SamplerState. 'sampler' is very commonly used.
