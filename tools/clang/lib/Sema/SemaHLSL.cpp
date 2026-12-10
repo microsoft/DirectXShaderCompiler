@@ -4198,17 +4198,29 @@ private:
 #ifdef ENABLE_SPIRV_CODEGEN
       else if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
                kind == AR_OBJECT_VK_SUBPASS_INPUT_MS) {
-        DeclContext *declContext = m_context->getTranslationUnitDecl();
-        if (m_sema->getLangOpts().HLSLVersion >= hlsl::LangStd::v202x) {
-          if (!m_vkNSDecl)
-            continue;
-          declContext = m_vkNSDecl;
-        }
+        if (!m_vkNSDecl)
+          continue;
         recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
-            *m_context, declContext, typeName, templateArgCount,
+            *m_context, m_vkNSDecl, typeName, templateArgCount,
             float4TypeSourceInfo, Attr);
         recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
             *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
+        if (m_sema->getLangOpts().HLSLVersion < hlsl::LangStd::v202x) {
+          DeclContext *TU = m_context->getTranslationUnitDecl();
+          auto UD = UsingDecl::Create(
+              *m_context, m_context->getTranslationUnitDecl(), SourceLocation(),
+              NestedNameSpecifierLoc(),
+              DeclarationNameInfo(recordDecl->getDeclName(), SourceLocation()),
+              false);
+          UD->setImplicit();
+          auto *Shadow =
+              UsingShadowDecl::Create(*m_context, TU, SourceLocation(), UD,
+                                      recordDecl->getDescribedClassTemplate());
+          Shadow->setImplicit();
+          UD->addShadowDecl(Shadow);
+          TU->addDecl(UD);
+          TU->addDecl(Shadow);
+        }
       } else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
         if (!m_vkNSDecl)
           continue;
