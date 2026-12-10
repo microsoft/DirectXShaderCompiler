@@ -1859,7 +1859,6 @@ public:
               OverrideInputSize);
       }
 
-      bool FailIfRequirementsNotMet = false;
 #ifdef _HLK_CONF
       FailIfRequirementsNotMet = true;
 #endif
@@ -1941,6 +1940,7 @@ public:
 
 protected:
   CComPtr<ID3D12Device> D3DDevice;
+  bool FailIfRequirementsNotMet = false;
 
 private:
   bool Initialized = false;
@@ -3058,14 +3058,18 @@ public:
 
   TEST_CLASS_SETUP(setupClass) {
     const bool result = TestClassCommon::setupClass();
-#ifndef _HLK_CONF
     if (result && !doesDeviceSupportDouble(D3DDevice)) {
-      WEX::Logging::Log::Comment(
-          L"Skipping test as device does not support double precision.");
-      WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+      if (FailIfRequirementsNotMet) {
+        hlsl_test::LogErrorFmt(
+            L"Device does not support double precision, resulting in test "
+            L"failure, since FailIfRequirementsNotMet is set.");
+      } else {
+        WEX::Logging::Log::Comment(
+            L"Skipping test as device does not support double precision.");
+        WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+      }
       return false;
     }
-#endif
     return result;
   }
 
