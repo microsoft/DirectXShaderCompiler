@@ -65,6 +65,11 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
 - SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
   multiple rows and columns, which led to a validation failure.
+- Fixed invalid debug info for LinAlg matrix handles, which previously used an
+  uninitialized DWARF encoding that could make disassembled DXIL fail to
+  reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
+- Fixed an assertion in assertion-enabled builds when a `vk::binding` attribute
+  uses a constant and is followed by a function definition.
 
 ### Upcoming Preview Release
 
@@ -97,9 +102,6 @@ part of the next non-preview release.
   [#8494](https://github.com/microsoft/DirectXShaderCompiler/issues/8494).
 - Added `BFloat16` to the ComponentType enum in DxilConstants and the linalg
   header [#8722](https://github.com/microsoft/DirectXShaderCompiler/issues/8722).
-- Fixed invalid debug info for LinAlg matrix handles, which previously used an
-  uninitialized DWARF encoding that could make disassembled DXIL fail to
-  reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
 
 #### HLSL Language
 
@@ -164,8 +166,6 @@ part of the next non-preview release.
 - Fixed shader reflection dropping leading characters from user-defined struct type names.
 - Fixed an optimizer crash when scalarizing an out-of-bounds vector access
   [#8940](https://github.com/microsoft/DirectXShaderCompiler/issues/8940).
-- Fixed an assertion in assertion-enabled builds when a `vk::binding` attribute
-  uses a constant and is followed by a function definition.
 - Fixed members following a merged bitfield reading the wrong value when a
   struct is flat-converted
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
