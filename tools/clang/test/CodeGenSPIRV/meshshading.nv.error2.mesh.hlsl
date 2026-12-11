@@ -1,6 +1,4 @@
-// RUN: not %dxc -T ms_6_5 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
-
-// CHECK: error: mesh entry point must have a valid numthreads attribute
+// RUN: %dxc -T ms_6_5 -E main %s -spirv -verify
 
 struct MeshPerVertex {
     float4 position : SV_Position;
@@ -11,7 +9,7 @@ struct MeshPerVertex {
 #define NUM_THREADS 128
 
 [outputtopology("triangle")]
-void main(
+void main( // expected-error{{mesh entry point must have a valid numthreads attribute}}
         out vertices MeshPerVertex verts[MAX_VERT],
         out indices uint3 primitiveInd[MAX_PRIM],
         in uint tig : SV_GroupIndex)

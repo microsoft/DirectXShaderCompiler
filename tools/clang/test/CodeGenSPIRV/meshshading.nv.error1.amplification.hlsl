@@ -1,6 +1,4 @@
-// RUN: not %dxc -T as_6_5 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
-
-// CHECK: error: amplification entry point must have a valid numthreads attribute
+// RUN: %dxc -T as_6_5 -E main %s -spirv -verify
 
 struct MeshPayload {
     float4 pos;
@@ -8,7 +6,7 @@ struct MeshPayload {
 
 groupshared MeshPayload pld;
 
-void main(
+void main( // expected-error{{amplification entry point must have a valid numthreads attribute}}
         in uint tig : SV_GroupIndex)
 {
 }

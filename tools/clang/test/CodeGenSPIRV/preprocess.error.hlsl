@@ -1,8 +1,5 @@
-// RUN: not %dxc -T cs_6_0 -E main -Zi -fcgl  %s -spirv  2>&1 | FileCheck %s
+// RUN: %dxc -T cs_6_0 -E main -Zi %s -spirv -verify
 
-#include "DoesntExist.hlsl"
+#include "DoesntExist.hlsl" // expected-error{{'DoesntExist.hlsl' file not found}}
 
 void main() {}
-
-
-// CHECK: 3:10: fatal error: 'DoesntExist.hlsl' file not found

@@ -1,5 +1,5 @@
 // RUN: %dxc -T ps_6_7 -E main -fcgl  %s -spirv | FileCheck %s
-// RUN: not %dxc -T ps_6_7 -E main -fcgl  %s -spirv -DERROR 2>&1 | FileCheck %s --check-prefix=CHECK-ERROR
+// RUN: %dxc -T ps_6_7 -E main %s -spirv -DERROR -verify
 
 // CHECK: %type_1d_image = OpTypeImage %float 1D 0 0 0 1 Unknown
 // CHECK: %type_sampled_image = OpTypeSampledImage %type_1d_image
@@ -21,18 +21,15 @@ void main() {
 
 #ifdef ERROR
   S s = { 1 };
-// CHECK-ERROR: error: no viable overloaded operator[]
-// CHECK-ERROR: note: candidate function {{.*}} no known conversion from 'S' to 'unsigned int' for 1st argument
-  float4 val2 = tex1d[s];
+  float4 val2 = tex1d[s]; // expected-error{{no viable overloaded operator[]}}
+  // expected-note@-1{{no known conversion from 'S' to 'unsigned int' for 1st argument}}
 
   int2 i2 = int2(1, 2);
-// CHECK-ERROR: error: no viable overloaded operator[]
-// CHECK-ERROR: note: candidate function {{.*}} no known conversion from '{{int2|vector<int, 2>}}' to 'unsigned int' for 1st argument
-  float4 val3 = tex1d[i2];
+  float4 val3 = tex1d[i2]; // expected-error{{no viable overloaded operator[]}}
+  // expected-note@-1{{no known conversion from 'int2' to 'unsigned int' for 1st argument}}
 
   int3 i3 = int3(1, 2, 3);
-// CHECK-ERROR: error: no viable overloaded operator[]
-// CHECK-ERROR: note: candidate function {{.*}} no known conversion from '{{int3|vector<int, 3>}}' to 'unsigned int' for 1st argument
-  float4 val4 = tex1d[i3];
+  float4 val4 = tex1d[i3]; // expected-error{{no viable overloaded operator[]}}
+  // expected-note@-1{{no known conversion from 'int3' to 'unsigned int' for 1st argument}}
 #endif
 }

@@ -1,4 +1,4 @@
-// RUN: not %dxc -T ps_6_0 -E main -fcgl  %s -spirv
+// RUN: %dxc -T ps_6_0 -E main %s -spirv -verify
 
 // This won't work until #5554 is fixed. When it is, add a check that it compiles correctly.
 
@@ -19,7 +19,7 @@ enum class CooperativeMatrixUse {
   MatrixAccumulatorKHR = 2,
 };
 
-typedef vk::SpirvOpaqueType</* OpTypeCooperativeMatrixKHR */ 4456, float, vk::integral_constant<Scope, Scope::Subgroup>, 32, 32, CooperativeMatrixUse::MatrixAKHR> mat_t;
+typedef vk::SpirvOpaqueType</* OpTypeCooperativeMatrixKHR */ 4456, float, vk::integral_constant<Scope, Scope::Subgroup>, 32, 32, CooperativeMatrixUse::MatrixAKHR> mat_t; // expected-error{{non-type template argument of type 'Scope' is not an integral constant expression}}
 
 [[vk::ext_extension("SPV_KHR_cooperative_matrix")]]
 [[vk::ext_capability(/* CooperativeMatrixKHR */ 6022)]]
