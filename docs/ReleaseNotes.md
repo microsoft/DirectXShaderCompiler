@@ -158,6 +158,8 @@ part of the next non-preview release.
 
 #### Bug Fixes
 
+- Fixed a DXBC-to-DXIL conversion crash when hull shaders index control points
+  directly with `SV_OutputControlPointID`.
 - Improved compiler performance by reducing excessive memory-dependence scans
   during GVN and repeated vector-elimination work.
 - Fixed GVN load forwarding generating unsupported integer types when optimizing
