@@ -19,9 +19,8 @@ add_clang_library(dxcvalidator
   dxcvalidator.cpp
   )
 
-if (MINGW)
-  target_link_options(dxcvalidator PUBLIC -mconsole -municode)
-  target_link_libraries(dxcvalidator PRIVATE version)
+if (WIN32)
+  add_dependencies(dxcvalidator DxcEtw)
 endif()
 
 target_compile_definitions(dxcvalidator
