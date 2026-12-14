@@ -5,6 +5,8 @@
 // prevents reassigning the handle, so writing through a const RW resource is
 // still allowed.
 
+using namespace hlsl;
+
 Texture2D<float4>      tex   : register(t0);
 SamplerState           samp  : register(s0);
 RWBuffer<float4>       buf   : register(u0);

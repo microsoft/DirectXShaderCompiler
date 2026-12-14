@@ -2127,13 +2127,10 @@ static void AddHLSLIntrinsicAttr(FunctionDecl *FD, ASTContext &context,
 }
 
 static FunctionDecl *
-AddHLSLIntrinsicFunction(ASTContext &context, NamespaceDecl *NS,
+AddHLSLIntrinsicFunction(ASTContext &context, DeclContext *DC,
                          bool isHlslNamespace, LPCSTR tableName,
                          LPCSTR lowering, const HLSL_INTRINSIC *pIntrinsic,
                          std::vector<QualType> *functionArgQualTypesVector) {
-  DeclContext *currentDeclContext =
-      NS ? static_cast<DeclContext *>(NS) : context.getTranslationUnitDecl();
-
   std::vector<QualType> &functionArgQualTypes = *functionArgQualTypesVector;
   const size_t functionArgTypeCount = functionArgQualTypes.size();
   const bool isVariadic = IsVariadicIntrinsicFunction(pIntrinsic);
@@ -2176,10 +2173,9 @@ AddHLSLIntrinsicFunction(ASTContext &context, NamespaceDecl *NS,
   QualType functionType =
       context.getFunctionType(fnReturnType, fnArgTypes, protoInfo, paramMods);
   FunctionDecl *functionDecl = FunctionDecl::Create(
-      context, currentDeclContext, NoLoc,
-      DeclarationNameInfo(functionName, NoLoc), functionType, nullptr, SC,
-      InlineSpecifiedFalse, HasWrittenPrototypeTrue);
-  currentDeclContext->addDecl(functionDecl);
+      context, DC, NoLoc, DeclarationNameInfo(functionName, NoLoc),
+      functionType, nullptr, SC, InlineSpecifiedFalse, HasWrittenPrototypeTrue);
+  DC->addDecl(functionDecl);
 
   // Add intrinsic attribute
   AddHLSLIntrinsicAttr(functionDecl, context, tableName, lowering, pIntrinsic);
@@ -2204,7 +2200,7 @@ AddHLSLIntrinsicFunction(ASTContext &context, NamespaceDecl *NS,
   functionDecl->setParams(paramDecls);
   functionDecl->setImplicit(true);
 
-  if (!NS || isHlslNamespace)
+  if (DC->isTranslationUnit() || isHlslNamespace)
     functionDecl->addAttr(HLSLBuiltinCallAttr::CreateImplicit(context));
 
   return functionDecl;
@@ -2945,8 +2941,8 @@ CreateSimpleField(clang::ASTContext &context, CXXRecordDecl *recordDecl,
 //    float  TMax;
 //};
 static CXXRecordDecl *CreateRayDescStruct(clang::ASTContext &context,
+                                          DeclContext *currentDeclContext,
                                           QualType float3Ty) {
-  DeclContext *currentDeclContext = context.getTranslationUnitDecl();
   IdentifierInfo &rayDesc =
       context.Idents.get(StringRef("RayDesc"), tok::TokenKind::identifier);
   CXXRecordDecl *rayDescDecl = CXXRecordDecl::Create(
@@ -2977,10 +2973,8 @@ static CXXRecordDecl *CreateRayDescStruct(clang::ASTContext &context,
 // {
 //   float2 barycentrics;
 // };
-static CXXRecordDecl *
-AddBuiltInTriangleIntersectionAttributes(ASTContext &context,
-                                         QualType baryType) {
-  DeclContext *curDC = context.getTranslationUnitDecl();
+static CXXRecordDecl *AddBuiltInTriangleIntersectionAttributes(
+    ASTContext &context, DeclContext *curDC, QualType baryType) {
   IdentifierInfo &attributesId =
       context.Idents.get(StringRef("BuiltInTriangleIntersectionAttributes"),
                          tok::TokenKind::identifier);
@@ -3003,8 +2997,8 @@ AddBuiltInTriangleIntersectionAttributes(ASTContext &context,
 //   float3 p0, p1, p2;
 // };
 static CXXRecordDecl *CreateBuiltInTrianglePositions(ASTContext &context,
+                                                     DeclContext *curDC,
                                                      QualType float3Ty) {
-  DeclContext *curDC = context.getTranslationUnitDecl();
   IdentifierInfo &positionsId = context.Idents.get(
       StringRef("BuiltInTrianglePositions"), tok::TokenKind::identifier);
   CXXRecordDecl *positionsDecl = CXXRecordDecl::Create(
@@ -3229,6 +3223,11 @@ private:
   // Declarations for Work Graph Output Record types
   ClassTemplateDecl *m_GroupNodeOutputRecordsTemplateDecl;
   ClassTemplateDecl *m_ThreadNodeOutputRecordsTemplateDecl;
+
+  // The default DeclContext for built-in definitions. In HLSL 202x+ this is
+  // m_hlslNSDecl, in earlier language modes this is the translation unit
+  // context.
+  DeclContext *m_defaultDC;
 
   // Namespace decl for hlsl intrinsic functions
   NamespaceDecl *m_hlslNSDecl;
@@ -4050,16 +4049,17 @@ private:
       if (kind == AR_OBJECT_RAY_DESC) {
         QualType float3Ty =
             LookupVectorType(HLSLScalarType::HLSLScalarType_float, 3);
-        recordDecl = CreateRayDescStruct(*m_context, float3Ty);
+        recordDecl = CreateRayDescStruct(*m_context, m_defaultDC, float3Ty);
       } else if (kind == AR_OBJECT_TRIANGLE_INTERSECTION_ATTRIBUTES) {
         QualType float2Type =
             LookupVectorType(HLSLScalarType::HLSLScalarType_float, 2);
-        recordDecl =
-            AddBuiltInTriangleIntersectionAttributes(*m_context, float2Type);
+        recordDecl = AddBuiltInTriangleIntersectionAttributes(
+            *m_context, m_defaultDC, float2Type);
       } else if (kind == AR_OBJECT_BUILTIN_TRIANGLE_POSITIONS) {
         QualType float3Ty =
             LookupVectorType(HLSLScalarType::HLSLScalarType_float, 3);
-        recordDecl = CreateBuiltInTrianglePositions(*m_context, float3Ty);
+        recordDecl =
+            CreateBuiltInTrianglePositions(*m_context, m_defaultDC, float3Ty);
       } else if (IsSubobjectBasicKind(kind)) {
         switch (kind) {
         case AR_OBJECT_STATE_OBJECT_CONFIG:
@@ -4091,11 +4091,13 @@ private:
           break;
         }
       } else if (kind == AR_OBJECT_CONSTANT_BUFFER) {
-        recordDecl = DeclareConstantBufferViewType(*m_context, Attr);
+        recordDecl =
+            DeclareConstantBufferViewType(*m_context, m_defaultDC, Attr);
       } else if (kind == AR_OBJECT_TEXTURE_BUFFER) {
-        recordDecl = DeclareConstantBufferViewType(*m_context, Attr);
+        recordDecl =
+            DeclareConstantBufferViewType(*m_context, m_defaultDC, Attr);
       } else if (kind == AR_OBJECT_RAY_QUERY) {
-        recordDecl = DeclareRayQueryType(*m_context);
+        recordDecl = DeclareRayQueryType(*m_context, m_defaultDC);
       } else if (kind == AR_OBJECT_HIT_OBJECT) {
         // Declare 'HitObject' in '::dx' extension namespace.
         DXASSERT(m_dxNSDecl, "namespace ::dx must be declared in SM6.9+");
@@ -4117,11 +4119,11 @@ private:
                                *m_context);
         }
       } else if (kind == AR_OBJECT_FEEDBACKTEXTURE2D) {
-        recordDecl = DeclareUIntTemplatedTypeWithHandle(
-            *m_context, "FeedbackTexture2D", "kind", Attr);
+        recordDecl = hlsl::DeclareUIntTemplatedTypeWithHandleInDeclContext(
+            *m_context, m_defaultDC, "FeedbackTexture2D", "kind", Attr);
       } else if (kind == AR_OBJECT_FEEDBACKTEXTURE2D_ARRAY) {
-        recordDecl = DeclareUIntTemplatedTypeWithHandle(
-            *m_context, "FeedbackTexture2DArray", "kind", Attr);
+        recordDecl = hlsl::DeclareUIntTemplatedTypeWithHandleInDeclContext(
+            *m_context, m_defaultDC, "FeedbackTexture2DArray", "kind", Attr);
       } else if (kind == AR_OBJECT_EMPTY_NODE_INPUT) {
         recordDecl = DeclareNodeOrRecordType(
             *m_context, DXIL::NodeIOKind::EmptyInput,
@@ -4293,15 +4295,16 @@ private:
 #endif
       else if (templateArgCount == 0) {
         recordDecl =
-            DeclareRecordTypeWithHandle(*m_context, typeName,
+            DeclareRecordTypeWithHandle(*m_context, m_defaultDC, typeName,
                                         /*isCompleteType*/ false, Attr);
       } else {
         DXASSERT(templateArgCount == 1 || templateArgCount == 2,
                  "otherwise a new case has been added");
         TypeSourceInfo *typeDefault =
             TemplateHasDefaultType(kind) ? float4TypeSourceInfo : nullptr;
-        recordDecl = DeclareTemplateTypeWithHandle(
-            *m_context, typeName, templateArgCount, typeDefault, Attr);
+        recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
+            *m_context, m_defaultDC, typeName, templateArgCount, typeDefault,
+            Attr);
       }
       m_objectTypeDecls[i] = recordDecl;
       m_objectTypeDeclsMap.push_back(std::make_pair(recordDecl, i));
@@ -4309,15 +4312,13 @@ private:
 
     // Create an alias for SamplerState. 'sampler' is very commonly used.
     {
-      DeclContext *currentDeclContext = m_context->getTranslationUnitDecl();
       IdentifierInfo &samplerId = m_context->Idents.get(
           StringRef("sampler"), tok::TokenKind::identifier);
       TypeSourceInfo *samplerTypeSource = m_context->getTrivialTypeSourceInfo(
           GetBasicKindType(AR_OBJECT_SAMPLER));
-      TypedefDecl *samplerDecl =
-          TypedefDecl::Create(*m_context, currentDeclContext, NoLoc, NoLoc,
-                              &samplerId, samplerTypeSource);
-      currentDeclContext->addDecl(samplerDecl);
+      TypedefDecl *samplerDecl = TypedefDecl::Create(
+          *m_context, m_defaultDC, NoLoc, NoLoc, &samplerId, samplerTypeSource);
+      samplerDecl->getDeclContext()->addDecl(samplerDecl);
       samplerDecl->setImplicit(true);
 
       // Create decls for each deprecated effect object type:
@@ -4333,11 +4334,11 @@ private:
             m_context->Idents.get(StringRef(g_DeprecatedEffectObjectNames[i]),
                                   tok::TokenKind::identifier);
         // TypedefDecl* effectObjDecl = TypedefDecl::Create(*m_context,
-        // currentDeclContext, NoLoc, NoLoc, &idInfo, effectObjTypeSource);
+        // m_defaultDC, NoLoc, NoLoc, &idInfo, effectObjTypeSource);
         CXXRecordDecl *effectObjDecl =
             CXXRecordDecl::Create(*m_context, TagTypeKind::TTK_Struct,
-                                  currentDeclContext, NoLoc, NoLoc, &idInfo);
-        currentDeclContext->addDecl(effectObjDecl);
+                                  m_defaultDC, NoLoc, NoLoc, &idInfo);
+        m_defaultDC->addDecl(effectObjDecl);
         effectObjDecl->setImplicit(true);
         m_objectTypeDeclsMap.push_back(
             std::make_pair(effectObjDecl, effectKindIndex));
@@ -4426,7 +4427,7 @@ private:
 public:
   bool FindExternalVisibleDeclsByName(const DeclContext *DC,
                                       DeclarationName Name) override {
-    if (m_creatingHlslIntrinsicLookupMarker || !m_hlslNSDecl ||
+    if (m_creatingHlslIntrinsicLookupMarker || m_defaultDC != m_hlslNSDecl ||
         DC->getPrimaryContext() != m_hlslNSDecl->getPrimaryContext() ||
         !IsHLSLIntrinsicName(Name))
       return false;
@@ -4452,9 +4453,9 @@ public:
         m_vkIntegralConstantTemplateDecl(nullptr),
         m_vkLiteralTemplateDecl(nullptr),
         m_vkBufferPointerTemplateDecl(nullptr),
-        m_vkSampledTextureTemplateDecl(nullptr), m_hlslNSDecl(nullptr),
-        m_vkNSDecl(nullptr), m_dxNSDecl(nullptr), m_context(nullptr),
-        m_sema(nullptr), m_hlslStringTypedef(nullptr) {
+        m_vkSampledTextureTemplateDecl(nullptr), m_defaultDC(nullptr),
+        m_hlslNSDecl(nullptr), m_vkNSDecl(nullptr), m_dxNSDecl(nullptr),
+        m_context(nullptr), m_sema(nullptr), m_hlslStringTypedef(nullptr) {
     memset(m_matrixTypes, 0, sizeof(m_matrixTypes));
     memset(m_matrixShorthandTypes, 0, sizeof(m_matrixShorthandTypes));
     memset(m_vectorTypes, 0, sizeof(m_vectorTypes));
@@ -5560,7 +5561,7 @@ public:
       return nullptr;
     const DeclContext *FunctionContext = FD->getDeclContext();
     if (FD->hasAttr<HLSLIntrinsicLookupMarkerAttr>() ||
-        (m_hlslNSDecl && FunctionContext->isNamespace() &&
+        (FunctionContext->isNamespace() &&
          FunctionContext->getPrimaryContext() ==
              m_hlslNSDecl->getPrimaryContext() &&
          FD->hasAttr<HLSLIntrinsicAttr>()))
@@ -5601,8 +5602,8 @@ public:
       if (HlslLookupDecl)
         break;
     }
-    if (!HlslLookupDecl && m_hlslNSDecl && !isQualified && ULE->requiresADL() &&
-        IsHLSLIntrinsicName(ULE->getName())) {
+    if (!HlslLookupDecl && m_defaultDC == m_hlslNSDecl && !isQualified &&
+        ULE->requiresADL() && IsHLSLIntrinsicName(ULE->getName())) {
       // ADL's ordinary candidate insertion skips intrinsic lookup markers.
       // Only intrinsic names need this extra lookup to synthesize signatures.
       ADLResult Functions;
@@ -5639,7 +5640,7 @@ public:
     using IntrinsicArray = llvm::ArrayRef<const HLSL_INTRINSIC>;
     struct IntrinsicTableEntry {
       IntrinsicArray Table;
-      NamespaceDecl *NS;
+      DeclContext *DC;
     };
 
     llvm::SmallVector<IntrinsicTableEntry, 3> SearchTables;
@@ -5660,14 +5661,13 @@ public:
       }
     }
 
-    const bool intrinsicsRequireHlslQualifier =
-        m_sema->getLangOpts().HLSLVersion >= hlsl::LangStd::v202x;
+    const bool intrinsicsRequireHlslQualifier = m_defaultDC == m_hlslNSDecl;
     const bool searchHlslIntrinsics = intrinsicsRequireHlslQualifier
                                           ? SearchHlsl
                                           : isGlobalNamespace || !isQualified;
     if (searchHlslIntrinsics)
       SearchTables.push_back(
-          IntrinsicTableEntry{IntrinsicArray(g_Intrinsics), m_hlslNSDecl});
+          IntrinsicTableEntry{IntrinsicArray(g_Intrinsics), m_defaultDC});
 
     if (SearchDX)
       SearchTables.push_back(
@@ -5690,7 +5690,7 @@ public:
           T.Table.data(), T.Table.size(),
           IntrinsicTableDefIter::CreateEnd(m_intrinsicTables));
 
-      if (!(cursor != end) && SearchHlsl && T.NS == m_hlslNSDecl) {
+      if (!(cursor != end) && SearchHlsl && T.DC == m_hlslNSDecl) {
         OverloadCandidate &candidate = CandidateSet.addCandidate();
         candidate.Function = HlslLookupDecl;
         candidate.FoundDecl.setDecl(HlslLookupDecl);
@@ -5723,10 +5723,10 @@ public:
         }
 
         unsigned DiagnosticID = 0;
-        bool argsMatch = MatchArguments(
-            cursor, QualType(), QualType(), templateTypeArg, templateIntArg,
-            Args, &functionArgTypes, badArgIdx,
-            T.NS && T.NS == m_hlslNSDecl ? &DiagnosticID : nullptr);
+        bool argsMatch =
+            MatchArguments(cursor, QualType(), QualType(), templateTypeArg,
+                           templateIntArg, Args, &functionArgTypes, badArgIdx,
+                           T.DC == m_hlslNSDecl ? &DiagnosticID : nullptr);
         if (DiagnosticID) {
           // Keep intrinsic-specific errors with the failed candidate so a
           // viable ordinary overload can still be selected.
@@ -5756,7 +5756,7 @@ public:
           DXASSERT(tableName,
                    "otherwise IDxcIntrinsicTable::GetTableName() failed");
           intrinsicFuncDecl = AddHLSLIntrinsicFunction(
-              *m_context, T.NS, T.NS == m_hlslNSDecl, tableName, lowering,
+              *m_context, T.DC, T.DC == m_hlslNSDecl, tableName, lowering,
               pIntrinsic, &functionArgTypes);
           insertResult.first->setFunctionDecl(intrinsicFuncDecl);
         } else {
@@ -5770,7 +5770,7 @@ public:
         CandidateSet.isNewCandidate(
             intrinsicFuncDecl); // used to insert into set
         if (argsMatch)
-          return T.NS != m_hlslNSDecl || !m_hlslNSDecl;
+          return T.DC != m_hlslNSDecl;
         if (badArgIdx) {
           candidate.FailureKind = ovl_fail_bad_conversion;
           QualType ParamType =
@@ -5794,20 +5794,20 @@ public:
 
     // Under HLSL 202x the built-in HLSL intrinsic functions are placed in the
     // 'hlsl' namespace (see: https://hlsl-tc57.github.io/tc57/proposal/0009/).
-    auto HLSLNS =
+    m_hlslNSDecl =
         NamespaceDecl::Create(context, context.getTranslationUnitDecl(),
                               /*Inline*/ false, SourceLocation(),
                               SourceLocation(), &context.Idents.get("hlsl"),
                               /*PrevDecl*/ nullptr);
-    HLSLNS->setImplicit();
-    HLSLNS->setHasExternalLexicalStorage(true);
-    HLSLNS->setHasExternalVisibleStorage(true);
-    context.getTranslationUnitDecl()->addDecl(HLSLNS);
-    // In older language modes we create the namespace but don't keep track of
-    // it. This allows old code to write `using namespace hlsl` but doesn't
-    // actually populate any declarations into the namespace.
+    m_hlslNSDecl->setImplicit();
+    m_hlslNSDecl->setHasExternalLexicalStorage(true);
+    m_hlslNSDecl->setHasExternalVisibleStorage(true);
+    context.getTranslationUnitDecl()->addDecl(m_hlslNSDecl);
+    // Older language modes allow `using namespace hlsl`, but built-ins are
+    // added to the translation unit instead of populating the namespace.
+    m_defaultDC = context.getTranslationUnitDecl();
     if (context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x)
-      m_hlslNSDecl = HLSLNS;
+      m_defaultDC = m_hlslNSDecl;
     AddBaseTypes();
     AddHLSLScalarTypes();
     AddHLSLStringType();

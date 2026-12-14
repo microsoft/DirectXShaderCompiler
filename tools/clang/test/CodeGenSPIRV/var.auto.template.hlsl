@@ -5,7 +5,7 @@
 //  - auto variables inside template function bodies
 //  - auto variables assigned from results of template function instantiations
 
-RWBuffer<float> output : register(u0);
+hlsl::RWBuffer<float> output : register(u0);
 
 // Template with explicit return type; auto is used inside the body.
 template<typename T>

@@ -5,7 +5,7 @@
 // operation, even when there is no prior unqualified use to materialize
 // the declaration in the namespace.
 
-RWBuffer<float> Out;
+hlsl::RWBuffer<float> Out;
 
 [numthreads(1,1,1)]
 void main(uint tid : SV_DispatchThreadID) {

@@ -1,6 +1,8 @@
 // RUN: %dxc -T cs_6_0 -HV 202x -verify %s
 // expected-no-diagnostics
 
+using namespace hlsl;
+
 struct MyStruct {
     float a;
     int b;

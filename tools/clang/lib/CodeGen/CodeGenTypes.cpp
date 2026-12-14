@@ -60,9 +60,15 @@ void CodeGenTypes::addRecordTypeName(const RecordDecl *RD,
   // Name the codegen type after the typedef name
   // if there is no tag type name available
   if (RD->getIdentifier()) {
+    // HLSL object recognition in DXIL relies on unqualified record names.
+    QualType RecordTy = Context.getRecordType(RD);
+    if (Context.getLangOpts().HLSL && (hlsl::IsHLSLResourceType(RecordTy) ||
+                                       hlsl::IsHLSLStreamOutputType(RecordTy) ||
+                                       hlsl::IsHLSLRayQueryType(RecordTy)))
+      RD->printName(OS);
     // FIXME: We should not have to check for a null decl context here.
     // Right now we do it because the implicit Obj-C decls don't have one.
-    if (RD->getDeclContext())
+    else if (RD->getDeclContext())
       RD->printQualifiedName(OS);
     else
       RD->printName(OS);
