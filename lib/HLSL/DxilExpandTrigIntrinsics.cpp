@@ -313,8 +313,14 @@ static std::pair<Value *, Value *> emitExEmx(IRBuilder<> &builder, Value *X,
 // We take the absolute value of x, compute asin(x) using the approximation
 // and then negate the value if x < 0.
 //
-// In [HMF] the authors claim an error, e, of |e| <= 5e-5, but the error graph
-// in [ADC] looks like the error can be larger that that for some inputs.
+// In [HMF] the authors claim an error, e, of |e| <= 5e-5. With the coefficients
+// above the true maximum error over [0, 1] is larger: |e| = pi/2 - a0
+// ~= 6.753e-5 at x = 0, and |e| > 5e-5 on roughly [0, 0.007) and (0.080, 0.184)
+// (interior extremum ~= -6.309e-5 at x ~= 0.127). On [0.184, 1] the bound
+// |e| <= 5e-5 does hold. Evaluated in float32 the maximum absolute error over
+// [-1, 1] is ~6.77e-5 for both asin and acos. Because pi/2 - a0 != 0, the
+// expansion returns asin(+-0) ~= 6.76e-5 rather than 0, and both asin and acos
+// jump by ~1.35e-4 across x = 0.
 //
 Value *DxilExpandTrigIntrinsics::expandASin(IRBuilder<> &builder,
                                             DxilInst_Asin asin,
