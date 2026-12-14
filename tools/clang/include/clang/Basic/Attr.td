@@ -1581,15 +1581,15 @@ def VKImageFormat : InheritableAttr {
   let Documentation = [Undocumented];
 }
 
-def SubpassInput : SubsetSubject<
+def SubpassInputVar : SubsetSubject<
     Var,
-    [{S->hasGlobalStorage() && S->getType()->getAs<RecordType>() &&
-      (S->getType()->getAs<RecordType>()->getDecl()->getName() == "SubpassInput" ||
-       S->getType()->getAs<RecordType>()->getDecl()->getName() == "SubpassInputMS")}]>;
+    [{S->hasGlobalStorage() &&
+      (hlsl::IsHLSLSubpassInputType(S->getType()) ||
+       hlsl::IsHLSLSubpassInputMSType(S->getType()))}]>;
 
 def VKInputAttachmentIndex : InheritableAttr {
   let Spellings = [CXX11<"vk", "input_attachment_index">];
-  let Subjects = SubjectList<[SubpassInput], ErrorDiag, "ExpectedSubpassInput">;
+  let Subjects = SubjectList<[SubpassInputVar], ErrorDiag, "ExpectedSubpassInput">;
   let Args = [IntArgument<"index">];
   let LangOpts = [SPIRV];
   let Documentation = [Undocumented];

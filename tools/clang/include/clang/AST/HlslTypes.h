@@ -478,6 +478,8 @@ bool IsHLSLPointStreamType(clang::QualType type);
 bool IsHLSLLineStreamType(clang::QualType type);
 bool IsHLSLTriangleStreamType(clang::QualType type);
 bool IsHLSLStreamOutputType(clang::QualType type);
+bool IsHLSLSubpassInputType(clang::QualType type);
+bool IsHLSLSubpassInputMSType(clang::QualType type);
 bool IsHLSLResourceType(clang::QualType type);
 bool IsHLSLNodeInputType(clang::QualType type);
 bool IsHLSLDynamicResourceType(clang::QualType type);

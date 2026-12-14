@@ -280,12 +280,6 @@ bool isInputPatch(QualType type);
 /// \brief Returns true if the given type is OutputPatch.
 bool isOutputPatch(QualType type);
 
-/// \brief Returns true if the given type is SubpassInput.
-bool isSubpassInput(QualType);
-
-/// \brief Returns true if the given type is SubpassInputMS.
-bool isSubpassInputMS(QualType);
-
 /// \brief If the given QualType is an HLSL resource type (or array of
 /// resources), returns its HLSL type name. e.g. "RWTexture2D". Returns an empty
 /// string otherwise.
