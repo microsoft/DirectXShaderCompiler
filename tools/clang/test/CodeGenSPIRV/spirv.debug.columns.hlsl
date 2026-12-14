@@ -16,7 +16,7 @@ float4 main(float4 c : COLOR) : SV_Target0 {
 }
 
 // Debug columns refer to the original source, including on lines that contain
-// a macro expansion or a comment, a cbuffer declared through a macro is located
+// a macro expansion or a comment. A cbuffer declared through a macro is located
 // at its expansion, and the define-only header included twice gets one
 // DebugSource.
 
@@ -28,6 +28,10 @@ float4 main(float4 c : COLOR) : SV_Target0 {
 // CHECK:     DebugSource [[inc]]
 // CHECK-NOT: DebugSource [[inc]]
 // CHECK:     DebugLocalVariable [[w]] {{%[0-9]+}} {{%[0-9]+}} %uint_14 %uint_93
+// CHECK-NOT: DebugSource [[inc]]
 // CHECK:     DebugLocalVariable [[v]] {{%[0-9]+}} {{%[0-9]+}} %uint_14 %uint_52
+// CHECK-NOT: DebugSource [[inc]]
 // CHECK:     DebugTypeMember [[member]] {{%[0-9]+}} {{%[0-9]+}} %uint_11 %uint_1
+// CHECK-NOT: DebugSource [[inc]]
 // CHECK:     DebugTypeComposite [[type]] %uint_1 {{%[0-9]+}} %uint_11 %uint_1
+// CHECK-NOT: DebugSource [[inc]]

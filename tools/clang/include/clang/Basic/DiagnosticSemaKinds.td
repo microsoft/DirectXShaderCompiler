@@ -7892,6 +7892,8 @@ def warn_hlsl_intrinsic_in_wrong_shader_model : Warning<
 def warn_hlsl_intrinsic_overload_in_wrong_shader_model : Warning<
    "overload of intrinsic %0 requires shader model %1 or greater">,
     DefaultError, InGroup<HLSLAvailability>;
+def note_hlsl_intrinsic_argument_count : Note<
+   "intrinsic function does not accept %0 argument%s0">;
 def err_hlsl_intrinsic_template_arg_unsupported: Error<
    "Explicit template arguments on intrinsic %0 are not supported">;
 def err_hlsl_intrinsic_template_arg_requires_2018: Error<
@@ -7915,6 +7917,8 @@ def err_hlsl_missing_in_attr: Error<
    "%0 object must be an in parameter">;
 def err_hlsl_load_from_mesh_out_arrays: Error<
    "output arrays of a mesh shader can not be read from">;
+def err_hlsl_incorrect_sv_type : Error<
+   "%0 must be applied to a %1, but %2 has type %3">;
 def err_hlsl_out_indices_array_incorrect_access: Error<
    "a vector in out indices array must be accessed as a whole">;
 def err_hlsl_unsupported_long_vector
@@ -7937,6 +7941,12 @@ def err_hlsl_unsupported_object_context
 def err_hlsl_unsupported_declaration_in_buffer
     : Error<"unsupported declaration %0 in %select{tbuffer|cbuffer}1 "
             "declaration">;
+def err_hlsl_mutable_field_in_constant_buffer
+    : Error<"'mutable' field %0 is not allowed in constant or texture buffer "
+            "data">;
+def err_hlsl_mutable_field_in_readonly_structured_buffer
+    : Error<"'mutable' field %0 is not allowed in read-only structured buffer "
+            "data">;
 def err_hlsl_logical_binop_scalar : Error<
    "operands for short-circuiting logical binary operator must be scalar, for non-scalar types use '%select{and|or}0'">;
 def err_hlsl_ternary_scalar : Error<

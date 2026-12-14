@@ -524,6 +524,20 @@ bool IsHLSLStreamOutputType(QualType type) {
   return false;
 }
 
+bool IsHLSLSubpassInputType(QualType type) {
+  if (const HLSLVkSubpassInputAttr *Attr =
+          getAttr<HLSLVkSubpassInputAttr>(type))
+    return !Attr->getIsMultiSampled();
+  return false;
+}
+
+bool IsHLSLSubpassInputMSType(QualType type) {
+  if (const HLSLVkSubpassInputAttr *Attr =
+          getAttr<HLSLVkSubpassInputAttr>(type))
+    return Attr->getIsMultiSampled();
+  return false;
+}
+
 bool IsHLSLResourceType(clang::QualType type) {
   if (getAttr<HLSLResourceAttr>(type))
     return true;
@@ -615,6 +629,18 @@ bool IsHLSLStructuredBufferType(clang::QualType type) {
   if (const HLSLResourceAttr *Attr = getAttr<HLSLResourceAttr>(type))
     return Attr->getResKind() == DXIL::ResourceKind::StructuredBuffer;
   return false;
+}
+
+DXIL::ResourceKind GetHLSLResourceKind(clang::QualType type) {
+  if (const HLSLResourceAttr *Attr = getAttr<HLSLResourceAttr>(type))
+    return Attr->getResKind();
+  return DXIL::ResourceKind::Invalid;
+}
+
+DXIL::ResourceClass GetHLSLResourceClass(clang::QualType type) {
+  if (const HLSLResourceAttr *Attr = getAttr<HLSLResourceAttr>(type))
+    return Attr->getResClass();
+  return DXIL::ResourceClass::Invalid;
 }
 
 bool IsHLSLSubobjectType(clang::QualType type) {
