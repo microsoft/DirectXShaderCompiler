@@ -56,12 +56,19 @@ void CodeGenTypes::addRecordTypeName(const RecordDecl *RD,
   SmallString<256> TypeName;
   llvm::raw_svector_ostream OS(TypeName);
   OS << RD->getKindName() << '.';
-  
+
+  QualType RecordTy = Context.getRecordType(RD);
+  // Disambiguate only user records whose names are reserved by the backend.
+  if (Context.getLangOpts().HLSL &&
+      Context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x &&
+      hlsl::IsUserDefinedRecordType(RecordTy) &&
+      IsReservedHLSLRecordName(RD->getQualifiedNameAsString()))
+    OS << "user.";
+
   // Name the codegen type after the typedef name
   // if there is no tag type name available
   if (RD->getIdentifier()) {
     // HLSL object recognition in DXIL relies on unqualified record names.
-    QualType RecordTy = Context.getRecordType(RD);
     if (Context.getLangOpts().HLSL && (hlsl::IsHLSLResourceType(RecordTy) ||
                                        hlsl::IsHLSLStreamOutputType(RecordTy) ||
                                        hlsl::IsHLSLRayQueryType(RecordTy)))

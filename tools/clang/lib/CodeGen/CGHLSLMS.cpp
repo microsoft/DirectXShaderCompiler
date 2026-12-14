@@ -3115,6 +3115,16 @@ static DxilResourceBase::Class KeywordToClass(const std::string &keyword) {
   return DxilResourceBase::Class::Invalid;
 }
 
+bool clang::CodeGen::IsReservedHLSLRecordName(llvm::StringRef Name) {
+  HLSLNodeObjectAttr::RecordType NodeType;
+  return KeywordToClass(Name.str()) != DxilResourceBase::Class::Invalid ||
+         HLSLNodeObjectAttr::ConvertStrToRecordType(Name, NodeType) ||
+         llvm::StringSwitch<bool>(Name)
+             .Cases("PointStream", "LineStream", "TriangleStream", "RayQuery",
+                    true)
+             .Default(false);
+}
+
 // This should probably be refactored to ASTContextHLSL, and follow types
 // rather than do string comparisons.
 DXIL::ResourceClass
@@ -3123,14 +3133,12 @@ hlsl::GetResourceClassForType(const clang::ASTContext &context,
   Ty = Ty.getCanonicalType();
   if (const clang::ArrayType *arrayType = context.getAsArrayType(Ty)) {
     return GetResourceClassForType(context, arrayType->getElementType());
-  } else if (const RecordType *RT = Ty->getAsStructureType()) {
-    return KeywordToClass(RT->getDecl()->getName());
-  } else if (const RecordType *RT = Ty->getAs<RecordType>()) {
-    if (const ClassTemplateSpecializationDecl *templateDecl =
-            dyn_cast<ClassTemplateSpecializationDecl>(RT->getDecl())) {
-      return KeywordToClass(templateDecl->getName());
-    }
   }
+  if (!hlsl::IsHLSLResourceType(Ty))
+    return hlsl::DxilResourceBase::Class::Invalid;
+
+  if (const RecordType *RT = Ty->getAs<RecordType>())
+    return KeywordToClass(RT->getDecl()->getName());
 
   return hlsl::DxilResourceBase::Class::Invalid;
 }
@@ -3563,7 +3571,7 @@ static bool IsResourceInType(const clang::ASTContext &context,
   if (const clang::ArrayType *arrayType = context.getAsArrayType(Ty)) {
     return IsResourceInType(context, arrayType->getElementType());
   } else if (const RecordType *RT = Ty->getAsStructureType()) {
-    if (KeywordToClass(RT->getDecl()->getName()) !=
+    if (hlsl::GetResourceClassForType(context, Ty) !=
         DxilResourceBase::Class::Invalid)
       return true;
     const CXXRecordDecl *typeRecordDecl = RT->getAsCXXRecordDecl();
@@ -3576,7 +3584,7 @@ static bool IsResourceInType(const clang::ASTContext &context,
   } else if (const RecordType *RT = Ty->getAs<RecordType>()) {
     if (const ClassTemplateSpecializationDecl *templateDecl =
             dyn_cast<ClassTemplateSpecializationDecl>(RT->getDecl())) {
-      if (KeywordToClass(templateDecl->getName()) !=
+      if (hlsl::GetResourceClassForType(context, Ty) !=
           DxilResourceBase::Class::Invalid)
         return true;
     }
