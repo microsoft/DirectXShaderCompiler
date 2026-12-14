@@ -62,7 +62,10 @@ void CodeGenTypes::addRecordTypeName(const RecordDecl *RD,
   if (Context.getLangOpts().HLSL &&
       Context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x &&
       hlsl::IsUserDefinedRecordType(RecordTy) &&
-      IsReservedHLSLRecordName(RD->getQualifiedNameAsString()))
+      IsReservedHLSLRecordName(
+          !RD->getIdentifier() && RD->getTypedefNameForAnonDecl()
+              ? RD->getTypedefNameForAnonDecl()->getQualifiedNameAsString()
+              : RD->getQualifiedNameAsString()))
     OS << "user.";
 
   // Name the codegen type after the typedef name

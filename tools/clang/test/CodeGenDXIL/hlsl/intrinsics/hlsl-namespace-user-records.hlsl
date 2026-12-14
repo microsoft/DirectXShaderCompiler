@@ -60,10 +60,13 @@ uint main(uint value : INPUT) : SV_Target {
 // HL-DAG: %"struct.custom::ByteAddressBuffer" = type { i32 }
 // RESOURCE-HL-DAG: %struct.ByteAddressBuffer = type { i32 }
 
+// CHECK-NOT: @dx.op.createHandle
 // CHECK: %[[VALUE:[0-9]+]] = call i32 @dx.op.loadInput.i32
 // CHECK-NOT: @dx.op.createHandle
 // CHECK: %[[RESULT:[0-9]+]] = shl i32 %[[VALUE]], 3
+// CHECK-NOT: @dx.op.createHandle
 // CHECK: call void @dx.op.storeOutput.i32(i32 5, i32 0, i32 0, i8 0, i32 %[[RESULT]])
+// CHECK-NOT: @dx.op.createHandle
 // RESOURCE: call %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32 139,
 // CBUFFER: call %dx.types.CBufRet.i32 @dx.op.cbufferLoadLegacy.i32(i32 59,
 // RESOURCE: call void @dx.op.storeOutput.i32(i32 5, i32 0, i32 0, i8 0, i32
