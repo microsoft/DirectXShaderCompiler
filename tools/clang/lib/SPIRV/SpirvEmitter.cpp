@@ -11780,13 +11780,13 @@ SpirvEmitter::processIntrinsicMsad4(const CallExpr *callExpr) {
   // Step 1.
   auto *v1x = spvBuilder.createCompositeExtract(uintType, source, {0}, loc);
   // r0.x = v1xS8 = v1.x shifted by 8 bits
-  auto *v1xS8 = spvBuilder.createBinaryOp(spv::Op::OpShiftLeftLogical, uintType,
-                                          v1x, uint8, loc);
+  auto *v1xS8 = spvBuilder.createBinaryOp(spv::Op::OpShiftRightLogical,
+                                          uintType, v1x, uint8, loc);
   // r0.y = v1xS16 = v1.x shifted by 16 bits
-  auto *v1xS16 = spvBuilder.createBinaryOp(spv::Op::OpShiftLeftLogical,
+  auto *v1xS16 = spvBuilder.createBinaryOp(spv::Op::OpShiftRightLogical,
                                            uintType, v1x, uint16, loc);
   // r0.z = v1xS24 = v1.x shifted by 24 bits
-  auto *v1xS24 = spvBuilder.createBinaryOp(spv::Op::OpShiftLeftLogical,
+  auto *v1xS24 = spvBuilder.createBinaryOp(spv::Op::OpShiftRightLogical,
                                            uintType, v1x, uint24, loc);
 
   // Step 2.
