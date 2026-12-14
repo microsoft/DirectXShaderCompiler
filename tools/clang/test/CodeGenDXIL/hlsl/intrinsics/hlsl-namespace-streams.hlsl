@@ -7,6 +7,7 @@ struct Vertex {
   float4 position : SV_Position;
 };
 
+// HL-NOT: class.hlsl::
 // HL: %"class.TriangleStream<Vertex>" = type
 // HL-NOT: class.hlsl::
 
