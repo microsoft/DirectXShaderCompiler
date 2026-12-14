@@ -2128,8 +2128,8 @@ static void AddHLSLIntrinsicAttr(FunctionDecl *FD, ASTContext &context,
 
 static FunctionDecl *
 AddHLSLIntrinsicFunction(ASTContext &context, NamespaceDecl *NS,
-                         LPCSTR tableName, LPCSTR lowering,
-                         const HLSL_INTRINSIC *pIntrinsic,
+                         bool isHlslNamespace, LPCSTR tableName,
+                         LPCSTR lowering, const HLSL_INTRINSIC *pIntrinsic,
                          std::vector<QualType> *functionArgQualTypesVector) {
   DeclContext *currentDeclContext =
       NS ? static_cast<DeclContext *>(NS) : context.getTranslationUnitDecl();
@@ -2204,7 +2204,7 @@ AddHLSLIntrinsicFunction(ASTContext &context, NamespaceDecl *NS,
   functionDecl->setParams(paramDecls);
   functionDecl->setImplicit(true);
 
-  if (!NS)
+  if (!NS || isHlslNamespace)
     functionDecl->addAttr(HLSLBuiltinCallAttr::CreateImplicit(context));
 
   return functionDecl;
@@ -3283,6 +3283,7 @@ private:
   ObjectTypeDeclMapType m_objectTypeDeclsMap;
 
   UsedIntrinsicStore m_usedIntrinsics;
+  bool m_creatingHlslIntrinsicLookupMarker = false;
 
   /// <summary>Add all base QualTypes for each hlsl scalar types.</summary>
   void AddBaseTypes();
@@ -4195,7 +4196,37 @@ private:
         recordDecl = m_ThreadNodeOutputRecordsTemplateDecl->getTemplatedDecl();
       }
 #ifdef ENABLE_SPIRV_CODEGEN
-      else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
+      else if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
+               kind == AR_OBJECT_VK_SUBPASS_INPUT_MS) {
+        if (!m_vkNSDecl)
+          continue;
+        DeclContext *TU = m_context->getTranslationUnitDecl();
+        bool isLegacy =
+            m_sema->getLangOpts().HLSLVersion < hlsl::LangStd::v202x;
+        // Keep the associated namespace global for legacy ADL.
+        DeclContext *declContext = isLegacy ? TU : m_vkNSDecl;
+        recordDecl = DeclareTemplateTypeWithHandleInDeclContext(
+            *m_context, declContext, typeName, templateArgCount,
+            float4TypeSourceInfo, Attr);
+        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
+            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
+        if (isLegacy) {
+          NestedNameSpecifierLocBuilder qualifier;
+          qualifier.MakeGlobal(*m_context, SourceLocation());
+          UsingDecl *UD = UsingDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(),
+              qualifier.getWithLocInContext(*m_context),
+              DeclarationNameInfo(recordDecl->getDeclName(), SourceLocation()),
+              false);
+          UD->setImplicit();
+          UsingShadowDecl *Shadow = UsingShadowDecl::Create(
+              *m_context, m_vkNSDecl, SourceLocation(), UD,
+              recordDecl->getDescribedClassTemplate());
+          UD->addShadowDecl(Shadow);
+          m_vkNSDecl->addDecl(UD);
+          m_vkNSDecl->addDecl(Shadow);
+        }
+      } else if (kind == AR_OBJECT_VK_SPIRV_TYPE) {
         if (!m_vkNSDecl)
           continue;
         recordDecl =
@@ -4274,12 +4305,6 @@ private:
       }
       m_objectTypeDecls[i] = recordDecl;
       m_objectTypeDeclsMap.push_back(std::make_pair(recordDecl, i));
-#ifdef ENABLE_SPIRV_CODEGEN
-      if (kind == AR_OBJECT_VK_SUBPASS_INPUT ||
-          kind == AR_OBJECT_VK_SUBPASS_INPUT_MS)
-        recordDecl->addAttr(HLSLVkSubpassInputAttr::CreateImplicit(
-            *m_context, kind == AR_OBJECT_VK_SUBPASS_INPUT_MS));
-#endif // ENABLE_SPIRV_CODEGEN
     }
 
     // Create an alias for SamplerState. 'sampler' is very commonly used.
@@ -4376,7 +4401,52 @@ private:
     return qts;
   }
 
+  bool IsHLSLIntrinsicName(DeclarationName Name) {
+    IdentifierInfo *II = Name.getAsIdentifierInfo();
+    if (!II)
+      return false;
+
+    for (size_t I = 0; I < _countof(g_Intrinsics); ++I)
+      if (II->getName() == g_Intrinsics[I].pArgs[0].pName)
+        return true;
+
+    CA2WEX<> functionName(II->getName().str().c_str());
+    for (const CComPtr<IDxcIntrinsicTable> &table : m_intrinsicTables) {
+      const HLSL_INTRINSIC *intrinsic = nullptr;
+      UINT64 lookupCookie = 0;
+      if (SUCCEEDED(table->LookupIntrinsic(L"", functionName, &intrinsic,
+                                           &lookupCookie)) &&
+          intrinsic) {
+        return true;
+      }
+    }
+    return false;
+  }
+
 public:
+  bool FindExternalVisibleDeclsByName(const DeclContext *DC,
+                                      DeclarationName Name) override {
+    if (m_creatingHlslIntrinsicLookupMarker || !m_hlslNSDecl ||
+        DC->getPrimaryContext() != m_hlslNSDecl->getPrimaryContext() ||
+        !IsHLSLIntrinsicName(Name))
+      return false;
+
+    const QualType functionType =
+        m_context->getFunctionType(m_context->VoidTy, ArrayRef<QualType>(),
+                                   FunctionProtoType::ExtProtoInfo(), None);
+    FunctionDecl *marker = FunctionDecl::Create(
+        *m_context, m_hlslNSDecl, SourceLocation(),
+        DeclarationNameInfo(Name, SourceLocation()), functionType, nullptr,
+        SC_Extern, InlineSpecifiedFalse, HasWrittenPrototypeTrue);
+    marker->setImplicit(true);
+    marker->setDeletedAsWritten();
+    marker->addAttr(HLSLIntrinsicLookupMarkerAttr::CreateImplicit(*m_context));
+    m_creatingHlslIntrinsicLookupMarker = true;
+    m_hlslNSDecl->addDecl(marker);
+    m_creatingHlslIntrinsicLookupMarker = false;
+    return true;
+  }
+
   HLSLExternalSource()
       : m_matrixTemplateDecl(nullptr), m_vectorTemplateDecl(nullptr),
         m_vkIntegralConstantTemplateDecl(nullptr),
@@ -5421,7 +5491,8 @@ public:
   bool MatchArguments(const IntrinsicDefIter &cursor, QualType objectType,
                       QualType objectElement, QualType functionTemplateTypeArg,
                       unsigned functionTemplateIntArg, ArrayRef<Expr *> Args,
-                      std::vector<QualType> *, size_t &badArgIdx);
+                      std::vector<QualType> *, size_t &badArgIdx,
+                      unsigned *DiagnosticID = nullptr);
 
   /// <summary>Validate object element on intrinsic to catch case like integer
   /// on Sample.</summary> <param name="tableName">Intrinsic function to
@@ -5483,6 +5554,20 @@ public:
     return 0;
   }
 
+  FunctionDecl *GetHlslIntrinsicLookupDecl(NamedDecl *D) {
+    FunctionDecl *FD = dyn_cast<FunctionDecl>(D->getUnderlyingDecl());
+    if (!FD)
+      return nullptr;
+    const DeclContext *FunctionContext = FD->getDeclContext();
+    if (FD->hasAttr<HLSLIntrinsicLookupMarkerAttr>() ||
+        (m_hlslNSDecl && FunctionContext->isNamespace() &&
+         FunctionContext->getPrimaryContext() ==
+             m_hlslNSDecl->getPrimaryContext() &&
+         FD->hasAttr<HLSLIntrinsicAttr>()))
+      return FD;
+    return nullptr;
+  }
+
   bool AddOverloadedCallCandidates(UnresolvedLookupExpr *ULE,
                                    ArrayRef<Expr *> Args,
                                    OverloadCandidateSet &CandidateSet, Scope *S,
@@ -5492,27 +5577,56 @@ public:
     const bool isQualified = ULE->getQualifier();
 
     const bool isGlobalNamespace =
-        ULE->getQualifier() &&
+        isQualified &&
         ULE->getQualifier()->getKind() == NestedNameSpecifier::Global;
 
-    const bool isVkNamespace =
-        ULE->getQualifier() &&
-        ULE->getQualifier()->getKind() == NestedNameSpecifier::Namespace &&
-        ULE->getQualifier()->getAsNamespace()->getName() == "vk";
+    NamespaceDecl *QualifiedNamespace = nullptr;
+    if (isQualified &&
+        ULE->getQualifier()->getKind() == NestedNameSpecifier::Namespace)
+      QualifiedNamespace = ULE->getQualifier()->getAsNamespace();
 
-    const bool isDxNamespace =
-        ULE->getQualifier() &&
-        ULE->getQualifier()->getKind() == NestedNameSpecifier::Namespace &&
-        ULE->getQualifier()->getAsNamespace()->getName() == "dx";
+    const bool isVkNamespace = QualifiedNamespace && m_vkNSDecl &&
+                               QualifiedNamespace->getOriginalNamespace() ==
+                                   m_vkNSDecl->getOriginalNamespace();
 
-    // Intrinsics live in the global namespace, so references to their names
-    // should be either unqualified or '::'-prefixed.
+    const bool isDxNamespace = QualifiedNamespace && m_dxNSDecl &&
+                               QualifiedNamespace->getOriginalNamespace() ==
+                                   m_dxNSDecl->getOriginalNamespace();
+
+    FunctionDecl *HlslLookupDecl = nullptr;
+    for (UnresolvedLookupExpr::decls_iterator I = ULE->decls_begin(),
+                                              E = ULE->decls_end();
+         I != E; ++I) {
+      HlslLookupDecl = GetHlslIntrinsicLookupDecl(*I);
+      if (HlslLookupDecl)
+        break;
+    }
+    if (!HlslLookupDecl && m_hlslNSDecl && !isQualified && ULE->requiresADL() &&
+        IsHLSLIntrinsicName(ULE->getName())) {
+      // ADL's ordinary candidate insertion skips intrinsic lookup markers.
+      // Only intrinsic names need this extra lookup to synthesize signatures.
+      ADLResult Functions;
+      m_sema->ArgumentDependentLookup(ULE->getName(), ULE->getExprLoc(), Args,
+                                      Functions);
+      for (NamedDecl *D : Functions) {
+        HlslLookupDecl = GetHlslIntrinsicLookupDecl(D);
+        if (HlslLookupDecl)
+          break;
+      }
+    }
+    const bool SearchHlsl = HlslLookupDecl != nullptr;
+
+    // HLSL intrinsics live in the global namespace, so references to their
+    // names should be either unqualified or '::'-prefixed.
     // Exceptions:
     // - Vulkan-specific intrinsics live in the 'vk::' namespace.
     // - DirectX-specific intrinsics live in the 'dx::' namespace.
+    // - Under HLSL 202x, ordinary lookup or ADL must find the intrinsic family
+    //   in 'hlsl', directly or through an explicit import.
     // - Global namespaces could just mean we have a `using` declaration... so
     // it can be anywhere!
-    if (isQualified && !isGlobalNamespace && !isVkNamespace && !isDxNamespace)
+    if (isQualified && !isGlobalNamespace && !isVkNamespace && !isDxNamespace &&
+        !SearchHlsl)
       return false;
 
     const DeclarationNameInfo declName = ULE->getNameInfo();
@@ -5532,20 +5646,28 @@ public:
 
     bool SearchDX = isDxNamespace;
     bool SearchVK = isVkNamespace;
-    if (isGlobalNamespace || !isQualified)
-      SearchTables.push_back(
-          IntrinsicTableEntry{IntrinsicArray(g_Intrinsics), m_hlslNSDecl});
 
     if (S && !isQualified) {
       SmallVector<const DeclContext *, 4> NSContexts;
       m_sema->CollectNamespaceContexts(S, NSContexts);
-      for (const auto &UD : NSContexts) {
-        if (static_cast<DeclContext *>(m_dxNSDecl) == UD)
+      for (const DeclContext *UD : NSContexts) {
+        const DeclContext *PrimaryContext = UD->getPrimaryContext();
+        if (m_dxNSDecl->getPrimaryContext() == PrimaryContext)
           SearchDX = true;
-        else if (static_cast<DeclContext *>(m_vkNSDecl) == UD)
+        else if (m_vkNSDecl &&
+                 m_vkNSDecl->getPrimaryContext() == PrimaryContext)
           SearchVK = true;
       }
     }
+
+    const bool intrinsicsRequireHlslQualifier =
+        m_sema->getLangOpts().HLSLVersion >= hlsl::LangStd::v202x;
+    const bool searchHlslIntrinsics = intrinsicsRequireHlslQualifier
+                                          ? SearchHlsl
+                                          : isGlobalNamespace || !isQualified;
+    if (searchHlslIntrinsics)
+      SearchTables.push_back(
+          IntrinsicTableEntry{IntrinsicArray(g_Intrinsics), m_hlslNSDecl});
 
     if (SearchDX)
       SearchTables.push_back(
@@ -5556,7 +5678,8 @@ public:
           IntrinsicTableEntry{IntrinsicArray(g_VkIntrinsics), m_vkNSDecl});
 #endif
 
-    assert(!SearchTables.empty() && "Must have at least one search table!");
+    if (SearchTables.empty())
+      return false;
 
     for (const auto &T : SearchTables) {
 
@@ -5566,6 +5689,15 @@ public:
       IntrinsicDefIter end = IntrinsicDefIter::CreateEnd(
           T.Table.data(), T.Table.size(),
           IntrinsicTableDefIter::CreateEnd(m_intrinsicTables));
+
+      if (!(cursor != end) && SearchHlsl && T.NS == m_hlslNSDecl) {
+        OverloadCandidate &candidate = CandidateSet.addCandidate();
+        candidate.Function = HlslLookupDecl;
+        candidate.FoundDecl.setDecl(HlslLookupDecl);
+        candidate.Viable = false;
+        candidate.FailureKind = ovl_fail_hlsl_intrinsic_argument_count;
+        continue;
+      }
 
       for (; cursor != end; ++cursor) {
         // If this is the intrinsic we're interested in, build up a
@@ -5590,11 +5722,29 @@ public:
                 *m_context, ULE->getTemplateArgs()[1].getArgument());
         }
 
-        bool argsMatch =
-            MatchArguments(cursor, QualType(), QualType(), templateTypeArg,
-                           templateIntArg, Args, &functionArgTypes, badArgIdx);
-        if (!functionArgTypes.size())
+        unsigned DiagnosticID = 0;
+        bool argsMatch = MatchArguments(
+            cursor, QualType(), QualType(), templateTypeArg, templateIntArg,
+            Args, &functionArgTypes, badArgIdx,
+            T.NS && T.NS == m_hlslNSDecl ? &DiagnosticID : nullptr);
+        if (DiagnosticID) {
+          // Keep intrinsic-specific errors with the failed candidate so a
+          // viable ordinary overload can still be selected.
+          OverloadCandidate &candidate = CandidateSet.addCandidate();
+          candidate.Function = HlslLookupDecl;
+          candidate.FoundDecl.setDecl(HlslLookupDecl);
+          candidate.Viable = false;
+          candidate.FailureKind = ovl_fail_hlsl_intrinsic;
+          candidate.HLSLIntrinsicFailure.DiagnosticID = DiagnosticID;
+          candidate.HLSLIntrinsicFailure.Location =
+              Args[badArgIdx - 1]->getExprLoc().getRawEncoding();
+          continue;
+        }
+        if (!functionArgTypes.size()) {
+          if (SearchHlsl)
+            continue;
           return false;
+        }
 
         // Get or create the overload we're interested in.
         FunctionDecl *intrinsicFuncDecl = nullptr;
@@ -5605,9 +5755,9 @@ public:
         if (insertedNewValue) {
           DXASSERT(tableName,
                    "otherwise IDxcIntrinsicTable::GetTableName() failed");
-          intrinsicFuncDecl =
-              AddHLSLIntrinsicFunction(*m_context, T.NS, tableName, lowering,
-                                       pIntrinsic, &functionArgTypes);
+          intrinsicFuncDecl = AddHLSLIntrinsicFunction(
+              *m_context, T.NS, T.NS == m_hlslNSDecl, tableName, lowering,
+              pIntrinsic, &functionArgTypes);
           insertResult.first->setFunctionDecl(intrinsicFuncDecl);
         } else {
           intrinsicFuncDecl = (*insertResult.first).getFunctionDecl();
@@ -5620,7 +5770,7 @@ public:
         CandidateSet.isNewCandidate(
             intrinsicFuncDecl); // used to insert into set
         if (argsMatch)
-          return true;
+          return T.NS != m_hlslNSDecl || !m_hlslNSDecl;
         if (badArgIdx) {
           candidate.FailureKind = ovl_fail_bad_conversion;
           QualType ParamType =
@@ -5642,16 +5792,22 @@ public:
   bool Initialize(ASTContext &context) {
     m_context = &context;
 
-    // The HLSL namespace is disabled here pending a decision on
-    // https://github.com/microsoft/hlsl-specs/issues/484.
-    if (false && context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x) {
-      m_hlslNSDecl =
-          NamespaceDecl::Create(context, context.getTranslationUnitDecl(),
-                                /*Inline*/ false, SourceLocation(),
-                                SourceLocation(), &context.Idents.get("hlsl"),
-                                /*PrevDecl*/ nullptr);
-      m_hlslNSDecl->setImplicit();
-    }
+    // Under HLSL 202x the built-in HLSL intrinsic functions are placed in the
+    // 'hlsl' namespace (see: https://hlsl-tc57.github.io/tc57/proposal/0009/).
+    auto HLSLNS =
+        NamespaceDecl::Create(context, context.getTranslationUnitDecl(),
+                              /*Inline*/ false, SourceLocation(),
+                              SourceLocation(), &context.Idents.get("hlsl"),
+                              /*PrevDecl*/ nullptr);
+    HLSLNS->setImplicit();
+    HLSLNS->setHasExternalLexicalStorage(true);
+    HLSLNS->setHasExternalVisibleStorage(true);
+    context.getTranslationUnitDecl()->addDecl(HLSLNS);
+    // In older language modes we create the namespace but don't keep track of
+    // it. This allows old code to write `using namespace hlsl` but doesn't
+    // actually populate any declarations into the namespace.
+    if (context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x)
+      m_hlslNSDecl = HLSLNS;
     AddBaseTypes();
     AddHLSLScalarTypes();
     AddHLSLStringType();
@@ -5928,7 +6084,8 @@ public:
           if (DiagnoseTypeElements(
                   *m_sema, ArgSrcLoc, ArgType,
                   TypeDiagContext::StructuredBuffers /*ObjDiagContext*/,
-                  TypeDiagContext::Valid /*LongVecDiagContext*/))
+                  TypeDiagContext::Valid /*LongVecDiagContext*/, nullptr,
+                  ResAttr->getResClass()))
             return true;
         }
       }
@@ -7008,7 +7165,7 @@ bool HLSLExternalSource::MatchArguments(
     const IntrinsicDefIter &cursor, QualType objectType, QualType objectElement,
     QualType functionTemplateTypeArg, unsigned functionTemplateIntArg,
     ArrayRef<Expr *> Args, std::vector<QualType> *argTypesVector,
-    size_t &badArgIdx) {
+    size_t &badArgIdx, unsigned *DiagnosticID) {
   const HLSL_INTRINSIC *pIntrinsic = *cursor;
   LPCSTR tableName = cursor.GetTableName();
   IntrinsicOp builtinOp = IntrinsicOp::Num_Intrinsics;
@@ -7091,7 +7248,10 @@ bool HLSLExternalSource::MatchArguments(
           }
         }
       }
-      m_sema->Diag(pCallArg->getExprLoc(), diag::err_hlsl_ray_desc_required);
+      if (DiagnosticID)
+        *DiagnosticID = diag::err_hlsl_ray_desc_required;
+      else
+        m_sema->Diag(pCallArg->getExprLoc(), diag::err_hlsl_ray_desc_required);
       badArgIdx = iArg;
       return false;
     }
@@ -7101,8 +7261,11 @@ bool HLSLExternalSource::MatchArguments(
         ++iArg;
         continue;
       }
-      m_sema->Diag(pCallArg->getExprLoc(),
-                   diag::err_hlsl_linalg_attributed_matrix_required);
+      if (DiagnosticID)
+        *DiagnosticID = diag::err_hlsl_linalg_attributed_matrix_required;
+      else
+        m_sema->Diag(pCallArg->getExprLoc(),
+                     diag::err_hlsl_linalg_attributed_matrix_required);
       badArgIdx = iArg;
       return false;
     }
@@ -7128,8 +7291,11 @@ bool HLSLExternalSource::MatchArguments(
       QualType Ty = pCallArg->getType();
       // Must be user define type for LICOMPTYPE_USER_DEFINED_TYPE arg.
       if (TypeInfoShapeKind != AR_TOBJ_COMPOUND) {
-        m_sema->Diag(pCallArg->getExprLoc(),
-                     diag::err_hlsl_no_struct_user_defined_type);
+        if (DiagnosticID)
+          *DiagnosticID = diag::err_hlsl_no_struct_user_defined_type;
+        else
+          m_sema->Diag(pCallArg->getExprLoc(),
+                       diag::err_hlsl_no_struct_user_defined_type);
         badArgIdx = iArg;
         return false;
       }
@@ -12865,7 +13031,7 @@ DiagnoseElementTypes(Sema &S, SourceLocation Loc, QualType Ty, bool &Empty,
                      TypeDiagContext ObjDiagContext,
                      TypeDiagContext LongVecDiagContext,
                      llvm::SmallPtrSet<const RecordDecl *, 8> &CheckedDecls,
-                     const clang::FieldDecl *FD) {
+                     const clang::FieldDecl *FD, DXIL::ResourceClass ResClass) {
   if (Ty.isNull() || Ty->isDependentType())
     return false;
 
@@ -12937,9 +13103,28 @@ DiagnoseElementTypes(Sema &S, SourceLocation Loc, QualType Ty, bool &Empty,
 
     // Check the fields of the RecordDecl
     for (auto *ElemFD : RD->fields()) {
-      ErrorFound |=
-          DiagnoseElementTypes(S, Loc, ElemFD->getType(), Empty, ObjDiagContext,
-                               LongVecDiagContext, CheckedDecls, ElemFD);
+      if (ElemFD->isMutable()) {
+        if (ObjDiagContext ==
+                TypeDiagContext::ConstantBuffersOrTextureBuffers ||
+            ObjDiagContext == TypeDiagContext::CBuffersOrTBuffers) {
+          S.Diag(Loc, diag::err_hlsl_mutable_field_in_constant_buffer)
+              << ElemFD;
+          S.Diag(ElemFD->getLocation(), diag::note_field_declared_here)
+              << ElemFD->getType() << ElemFD->getSourceRange();
+          ErrorFound = true;
+        } else if (ResClass == DXIL::ResourceClass::SRV &&
+                   ObjDiagContext == TypeDiagContext::StructuredBuffers) {
+          S.Diag(Loc,
+                 diag::err_hlsl_mutable_field_in_readonly_structured_buffer)
+              << ElemFD;
+          S.Diag(ElemFD->getLocation(), diag::note_field_declared_here)
+              << ElemFD->getType() << ElemFD->getSourceRange();
+          ErrorFound = true;
+        }
+      }
+      ErrorFound |= DiagnoseElementTypes(S, Loc, ElemFD->getType(), Empty,
+                                         ObjDiagContext, LongVecDiagContext,
+                                         CheckedDecls, ElemFD, ResClass);
     }
     if (!RD->isCompleteDefinition())
       return ErrorFound;
@@ -12947,9 +13132,9 @@ DiagnoseElementTypes(Sema &S, SourceLocation Loc, QualType Ty, bool &Empty,
     if (auto *Child = dyn_cast<CXXRecordDecl>(RD))
       // Walk up the inheritance chain and check base class fields
       for (auto &B : Child->bases())
-        ErrorFound |=
-            DiagnoseElementTypes(S, Loc, B.getType(), Empty, ObjDiagContext,
-                                 LongVecDiagContext, CheckedDecls, nullptr);
+        ErrorFound |= DiagnoseElementTypes(S, Loc, B.getType(), Empty,
+                                           ObjDiagContext, LongVecDiagContext,
+                                           CheckedDecls, nullptr, ResClass);
     return ErrorFound;
   }
   default:
@@ -12962,11 +13147,12 @@ DiagnoseElementTypes(Sema &S, SourceLocation Loc, QualType Ty, bool &Empty,
 bool hlsl::DiagnoseTypeElements(Sema &S, SourceLocation Loc, QualType Ty,
                                 TypeDiagContext ObjDiagContext,
                                 TypeDiagContext LongVecDiagContext,
-                                const clang::FieldDecl *FD) {
+                                const clang::FieldDecl *FD,
+                                DXIL::ResourceClass ResClass) {
   bool Empty = false;
   llvm::SmallPtrSet<const RecordDecl *, 8> CheckedDecls;
   return DiagnoseElementTypes(S, Loc, Ty, Empty, ObjDiagContext,
-                              LongVecDiagContext, CheckedDecls, FD);
+                              LongVecDiagContext, CheckedDecls, FD, ResClass);
 }
 
 bool hlsl::DiagnoseNodeStructArgument(Sema *self, TemplateArgumentLoc ArgLoc,
@@ -12975,7 +13161,8 @@ bool hlsl::DiagnoseNodeStructArgument(Sema *self, TemplateArgumentLoc ArgLoc,
   llvm::SmallPtrSet<const RecordDecl *, 8> CheckedDecls;
   return DiagnoseElementTypes(*self, ArgLoc.getLocation(), ArgTy, Empty,
                               TypeDiagContext::NodeRecords,
-                              TypeDiagContext::NodeRecords, CheckedDecls, FD);
+                              TypeDiagContext::NodeRecords, CheckedDecls, FD,
+                              DXIL::ResourceClass::Invalid);
 }
 
 // This function diagnoses whether or not all entry-point attributes
@@ -13319,6 +13506,11 @@ hlsl::GetBestViableFunction(clang::Sema &S, clang::SourceLocation Loc,
                             clang::OverloadCandidateSet::iterator &Best) {
   return HLSLExternalSource::FromSema(&S)->GetBestViableFunction(Loc, set,
                                                                  Best);
+}
+
+bool hlsl::IsIntrinsicLookupMarker(clang::NamedDecl *D) {
+  FunctionDecl *FD = dyn_cast<FunctionDecl>(D->getUnderlyingDecl());
+  return FD && FD->hasAttr<HLSLIntrinsicLookupMarkerAttr>();
 }
 
 void hlsl::InitializeInitSequenceForHLSL(Sema *self,
@@ -17250,6 +17442,92 @@ void DiagnoseVertexEntry(Sema &S, FunctionDecl *FD, llvm::StringRef StageName) {
   return;
 }
 
+// SV_CullPrimitive on a mesh shader primitive output must be a scalar bool
+// (bool1 and bool1x1 count). Checked here so DXIL and SPIR-V give the same
+// error. Only primitive outputs are checked. Both backends already reject
+// SV_CullPrimitive on vertex outputs whatever its type, and pixel shader
+// inputs are odd: DXIL accepts any type there and replaces the input with 0.
+
+// Returns the definition of a struct type, or null for anything else. An
+// incomplete or invalid struct has already been diagnosed and has nothing to
+// walk (an invalid one can even contain itself).
+static const RecordDecl *GetCullPrimitiveRecord(QualType Ty) {
+  const RecordType *RT = Ty->getAs<RecordType>();
+  if (!RT || hlsl::IsHLSLVecMatType(Ty))
+    return nullptr;
+  const RecordDecl *RD = RT->getDecl()->getDefinition();
+  if (!RD || RD->isInvalidDecl())
+    return nullptr;
+  return RD;
+}
+
+// The backends apply a semantic on a struct to each of its leaf fields, so
+// check every leaf of Ty. Errors point at SemDecl, which holds the semantic,
+// and name the leaf.
+static void DiagnoseCullPrimitiveLeaves(Sema &S, const NamedDecl *SemDecl,
+                                        llvm::StringRef SemName,
+                                        const NamedDecl *Leaf, QualType Ty) {
+  Ty = Ty.getUnqualifiedType();
+  if (Ty->isIncompleteType() || Ty->isDependentType())
+    return;
+  if (const RecordType *RT = Ty->getAs<RecordType>())
+    if (RT->getDecl()->isInvalidDecl())
+      return;
+  if (const RecordDecl *RD = GetCullPrimitiveRecord(Ty)) {
+    if (const auto *CRD = dyn_cast<CXXRecordDecl>(RD))
+      for (const CXXBaseSpecifier &Base : CRD->bases())
+        DiagnoseCullPrimitiveLeaves(S, SemDecl, SemName, Leaf, Base.getType());
+    for (const FieldDecl *FD : RD->fields())
+      DiagnoseCullPrimitiveLeaves(S, SemDecl, SemName, FD, FD->getType());
+    return;
+  }
+  bool IsScalarBool = hlsl::IsHLSLVecMatType(Ty)
+                          ? hlsl::GetElementCount(Ty) == 1 &&
+                                hlsl::GetElementTypeOrType(Ty)->isBooleanType()
+                          : Ty->isBooleanType();
+  if (IsScalarBool)
+    return;
+  // Entry points that share a struct would otherwise report it once each.
+  if (!S.HLSLDiagnosedCullPrimitives.insert({SemDecl, Leaf}).second)
+    return;
+  S.Diags.Report(SemDecl->getLocation(), diag::err_hlsl_incorrect_sv_type)
+      << SemName << "scalar bool" << Leaf << Ty;
+}
+
+static void DiagnoseCullPrimitiveRecord(Sema &S, QualType Ty);
+
+// A semantic on a field or parameter overrides any semantics inside its type,
+// so only look for them inside when D has none.
+static void DiagnoseCullPrimitiveDecl(Sema &S, const NamedDecl *D,
+                                      QualType Ty) {
+  for (const hlsl::UnusualAnnotation *UA : D->getUnusualAnnotations()) {
+    const auto *SD = dyn_cast<hlsl::SemanticDecl>(UA);
+    if (!SD)
+      continue;
+    llvm::StringRef BaseName;
+    uint32_t Index;
+    hlsl::Semantic::DecomposeNameAndIndex(SD->SemanticName, &BaseName, &Index);
+    if (hlsl::Semantic::GetByName(BaseName)->GetKind() ==
+        hlsl::Semantic::Kind::CullPrimitive)
+      DiagnoseCullPrimitiveLeaves(S, D, SD->SemanticName, D, Ty);
+    return;
+  }
+  DiagnoseCullPrimitiveRecord(S, Ty);
+}
+
+static void DiagnoseCullPrimitiveRecord(Sema &S, QualType Ty) {
+  while (const ArrayType *AT = S.Context.getAsArrayType(Ty))
+    Ty = AT->getElementType();
+  const RecordDecl *RD = GetCullPrimitiveRecord(Ty);
+  if (!RD)
+    return;
+  if (const auto *CRD = dyn_cast<CXXRecordDecl>(RD))
+    for (const CXXBaseSpecifier &Base : CRD->bases())
+      DiagnoseCullPrimitiveRecord(S, Base.getType());
+  for (const FieldDecl *FD : RD->fields())
+    DiagnoseCullPrimitiveDecl(S, FD, FD->getType());
+}
+
 void DiagnoseMeshEntry(Sema &S, FunctionDecl *FD, llvm::StringRef StageName) {
 
   if (!(FD->getAttr<HLSLNumThreadsAttr>()))
@@ -17258,6 +17536,15 @@ void DiagnoseMeshEntry(Sema &S, FunctionDecl *FD, llvm::StringRef StageName) {
   if (!(FD->getAttr<HLSLOutputTopologyAttr>()))
     S.Diags.Report(FD->getLocation(), diag::err_hlsl_missing_attr)
         << StageName << "outputtopology";
+  // The semantic applies to each primitive, so check the element type.
+  for (const ParmVarDecl *Param : FD->params()) {
+    if (!Param->hasAttr<HLSLPrimitivesAttr>())
+      continue;
+    QualType Ty = Param->getType();
+    if (const ArrayType *AT = S.Context.getAsArrayType(Ty))
+      Ty = AT->getElementType();
+    DiagnoseCullPrimitiveDecl(S, Param, Ty);
+  }
   return;
 }
 

@@ -13,31 +13,92 @@ The included licenses apply to the following files:
 | License file | Applies to |
 |---|---|
 |LICENSE-MIT.txt    |d3d12shader.h|
+|include/dxc/LICENSE-DirectX-Headers.txt|basetsd.h, rpcndr.h, rpc.h, unknwn.h, unknwnbase.h, wsl/winadapter.h (non-Windows)|
 |LICENSE-LLVM.txt   |all other files|
 
 ## Changelog
 
 ### Upcoming Release
 
+Place release notes for the upcoming release below this line and remove this
+line upon naming the release. Refer to previous for appropriate section names.
+
+#### Breaking Changes
+
+- On non-Windows platforms, DXC's Windows API types (`BOOL`, `LONG`, and
+  `ULONG`) are now 32 bits to match DirectX-Headers, which breaks binary
+  compatibility with older DXC releases and requires applications to rebuild
+  with matching DXC headers and libraries and update any FFI declarations.
+
+#### HLSL Language
+
+- Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
+  ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
+
 #### SPIR-V
 
+- Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
+  202x, preserving their global names in earlier language versions.
+- `SV_CullPrimitive` as a pixel shader input is now replaced with 0, matching
+  DXIL, instead of producing invalid SPIR-V.
+- Fixed invalid SPIR-V for single-component writes through
+  `<obj>.sample[idx][coord]` on `RWTexture2DMS` and `RWTexture2DMSArray`
+  [#5244](https://github.com/microsoft/DirectXShaderCompiler/issues/5244).
 - Fixed invalid `OpCopyLogical` instructions when copying constant-buffer structs
   or arrays to storage buffers with identical lowered types
   [#9083](https://github.com/microsoft/DirectXShaderCompiler/issues/9083).
-- Extended `SPV_EXT_descriptor_heap` lowering (`-fspv-use-descriptor-heap`) to
-  buffer-like resources (`StructuredBuffer`, `ByteAddressBuffer`,
-  `ConstantBuffer`, `TextureBuffer`, and RW variants) via
-  `SPV_KHR_untyped_pointers`. Requires `-fspv-target-env=vulkan1.3`.
+- Partial writes, compound assignments and increments of a `RWBuffer` or
+  `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
+  coordinate and sample once, so side effects in them happen once.
+- `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
+   and possibly altering the output of shaders that made use of it. 
+- `lit`'s `half` overload no longer produces invalid SPIR-V.
 
-Place release notes for the upcoming release below this line and remove this
-line upon naming the release. Refer to previous for appropriate section names.
+#### Bug Fixes
+
+- Fixed the texels that SPIR-V `Gather` methods select when given four constant
+  offsets [#9031](https://github.com/microsoft/DirectXShaderCompiler/issues/9031).
+- Non-bool `SV_CullPrimitive` mesh shader outputs are now a front-end error for
+  both DXIL and SPIR-V, instead of a DXIL validation error and invalid SPIR-V.
+- Fixed incorrect shader results caused by stale overflow, exactness, and
+  fast-math flags after merging equivalent code from both sides of a branch.
+- Reject root signatures with invalid shader visibility values.
+- Validation now requires the handle operand of `dx.op.annotateHandle`,
+  `dx.op.annotateNodeHandle` and `dx.op.annotateNodeRecordHandle` to come
+  directly from an operation that creates the handle, rejecting `phi` or `select`
+  merges, `undef` and `zeroinitializer`
+  [#9188](https://github.com/microsoft/DirectXShaderCompiler/issues/9188).
+- SPIR-V: Fixed `sign` constructing an unsigned result for uint matrices with
+  multiple rows and columns, which led to a validation failure.
+- Fixed invalid debug info for LinAlg matrix handles, which previously used an
+  uninitialized DWARF encoding that could make disassembled DXIL fail to
+  reassemble [#9183](https://github.com/microsoft/DirectXShaderCompiler/issues/9183).
+- Fixed an assertion in assertion-enabled builds when a `vk::binding` attribute
+  uses a constant and is followed by a function definition.
+- Fixed an optimizer miscompile where floating-point additions of signed
+  integer-to-float conversions were folded into integer additions even when the
+  floating-point type lacked enough precision to represent the integer operands
+  without rounding.
+
+### Upcoming Preview Release
+
+These changes apply to experimental preview shader models only and will not be
+part of the next non-preview release.
+
+#### Experimental Shader Model 6.11
+
+- Added experimental Shader Model 6.11 target profiles.
+
+### Version 1.10.2611
 
 #### Shader Model 6.10
 
 - Shader Model 6.10 and DXIL 1.10 are now available in retail, introducing
   LinAlg Matrix, WaveGroup Index and Count, DebugBreak, Clustered Geometry, and
-  Triangle Object Positions, with detailed blog posts to be linked here once
-  available.
+  Triangle Object Positions.
+- Allowed DXIL `insertvalue` instructions starting with Shader Model 6.10,
+  enabling unoptimized DXIL that constructs aggregate values to be valid in cases
+  that previously were not.
 - Removed work graph support from Shader Model 6.10, and DXIL 1.10
   [microsoft/hlsl-specs#915](https://github.com/microsoft/hlsl-specs/issues/915).
 - Fixed the set of numeric types allowed in LinAlg matrix intrinsics
@@ -75,14 +136,42 @@ line upon naming the release. Refer to previous for appropriate section names.
   to non-`const` methods on `const` objects, including objects in constant 
   buffers 
   [#8964](https://github.com/microsoft/DirectXShaderCompiler/issues/8964).
+- HLSL 202x supports `mutable` member variables in structs, allowing them to be
+  modified even in `const`-qualified instance methods
+  ([#8965](https://github.com/microsoft/DirectXShaderCompiler/issues/8965)).
 - Add `static_assert` matching C++11 and C++17 under HLSL 202x
   ([#8910](https://github.com/microsoft/DirectXShaderCompiler/issues/8910)).
 - Fix HLSL 202x conforming literals false-positive warning for hex literal
   signedness
   ([#7864](https://github.com/microsoft/DirectXShaderCompiler/issues/7864)).
 
+#### SPIR-V
+
+- Extended `SPV_EXT_descriptor_heap` lowering (`-fspv-use-descriptor-heap`) to
+  buffer-like resources (`StructuredBuffer`, `ByteAddressBuffer`,
+  `ConstantBuffer`, `TextureBuffer`, and RW variants) via
+  `SPV_KHR_untyped_pointers`. Requires `-fspv-target-env=vulkan1.3`.
+- Extended `-fspv-use-descriptor-heap` to support `RaytracingAccelerationStructure`
+  loaded from `ResourceDescriptorHeap`. Outside ray-tracing stages, list
+  `-fspv-extension=SPV_KHR_ray_query`, `SPV_KHR_ray_tracing` or
+  `SPV_NV_ray_tracing` so the resource heap stride covers acceleration structure
+  descriptors; otherwise compilation fails.
+- Added `-fvk-resource-heap-stride` and `-fvk-sampler-heap-stride`, which
+  override the computed `ArrayStrideIdEXT` of the resource and sampler
+  descriptor heaps with a literal `ArrayStride`. The value must be a power of
+  two in `[8, 256]`. Both flags require `-spirv` and
+  `-fspv-use-descriptor-heap` and are rejected otherwise.
+- Fixed stencil export execution modes and invalid resource values in non-void
+  function fallthrough blocks to satisfy newer SPIR-V validation.
+- Updated SPIR-V validation rejects structs containing `RayQuery` members.
+
 #### Bug Fixes
 
+- Improved compiler performance by reducing excessive memory-dependence scans
+  during GVN and repeated vector-elimination work.
+- Fixed GVN load forwarding generating unsupported integer types when optimizing
+  native vectors
+  [#9040](https://github.com/microsoft/DirectXShaderCompiler/issues/9040).
 - Fixed shader reflection dropping leading characters from user-defined struct type names.
 - Fixed an optimizer crash when scalarizing an out-of-bounds vector access
   [#8940](https://github.com/microsoft/DirectXShaderCompiler/issues/8940).
@@ -91,15 +180,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
 - Fixed incorrect shader results caused by stale overflow and exactness flags
   after bit-tracking dead code elimination.
-
-### Upcoming Preview Release
-
-These changes apply to experimental preview shader models only and will not be
-part of the next non-preview release.
-
-#### Experimental Shader Model 6.11
-
-- Added experimental Shader Model 6.11 target profiles.
+- Fixed an optimizer miscompile where selects of bitwise-not values guarded by
+  signed less-than or unsigned compares were treated as a signed minimum.
 
 ### Version 1.9.2609
 

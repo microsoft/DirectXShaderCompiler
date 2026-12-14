@@ -14,8 +14,8 @@ void main() {
 // CHECK-NEXT: [[diffuse:%[0-9]+]] = OpExtInst %float [[glsl]] FMax %float_0 [[n_dot_l]]
 // CHECK-NEXT:     [[min:%[0-9]+]] = OpExtInst %float [[glsl]] FMin [[n_dot_l]] [[n_dot_h]]
 // CHECK-NEXT:  [[is_neg:%[0-9]+]] = OpFOrdLessThan %bool [[min]] %float_0
-// CHECK-NEXT:     [[mul:%[0-9]+]] = OpFMul %float [[n_dot_h]] [[m]]
-// CHECK-NEXT:[[specular:%[0-9]+]] = OpSelect %float [[is_neg]] %float_0 [[mul]]
+// CHECK-NEXT:     [[pow:%[0-9]+]] = OpExtInst %float [[glsl]] Pow [[n_dot_h]] [[m]]
+// CHECK-NEXT:[[specular:%[0-9]+]] = OpSelect %float [[is_neg]] %float_0 [[pow]]
 // CHECK-NEXT:         {{%[0-9]+}} = OpCompositeConstruct %v4float %float_1 [[diffuse]] [[specular]] %float_1
   float4 result = lit(n_dot_l, n_dot_h, m);
 }
