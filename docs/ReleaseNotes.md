@@ -37,6 +37,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### SPIR-V
 
+- Fixed incorrect `msad4` results by shifting source bytes right instead of
+  left when forming source windows.
 - Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
   202x, preserving their global names in earlier language versions.
 - `SV_CullPrimitive` as a pixel shader input is now replaced with 0, matching
