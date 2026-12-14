@@ -50,6 +50,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
    and possibly altering the output of shaders that made use of it. 
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
+- SPIR-V debug info for mesh shader output writes now points to the
+  assignment rather than to the output declaration.
 
 #### Bug Fixes
 
@@ -161,9 +163,6 @@ part of the next non-preview release.
 - Fixed stencil export execution modes and invalid resource values in non-void
   function fallthrough blocks to satisfy newer SPIR-V validation.
 - Updated SPIR-V validation rejects structs containing `RayQuery` members.
-- SPIR-V debug info for mesh shader output writes now points to the
-  assignment rather than to the output declaration
-  [#8057](https://github.com/microsoft/DirectXShaderCompiler/pull/8057).
 
 #### Bug Fixes
 
@@ -178,15 +177,6 @@ part of the next non-preview release.
 - Fixed members following a merged bitfield reading the wrong value when a
   struct is flat-converted
   [#8526](https://github.com/microsoft/DirectXShaderCompiler/issues/8526).
-
-### Upcoming Preview Release
-
-These changes apply to experimental preview shader models only and will not be
-part of the next non-preview release.
-
-#### Experimental Shader Model 6.11
-
-- Added experimental Shader Model 6.11 target profiles.
 - Fixed incorrect shader results caused by stale overflow and exactness flags
   after bit-tracking dead code elimination.
 - Fixed an optimizer miscompile where selects of bitwise-not values guarded by
