@@ -1,4 +1,5 @@
 // RUN: %dxc -T ps_6_0 -E main -fspv-debug=vulkan -fcgl %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -fspv-debug=vulkan -fvk-use-dx-layout -fcgl %s -spirv | FileCheck %s
 
 // CHECK:          [[set:%[0-9]+]] = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"
 // CHECK:   [[float_name:%[0-9]+]] = OpString "float"
