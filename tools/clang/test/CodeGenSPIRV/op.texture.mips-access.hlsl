@@ -51,4 +51,19 @@ void main() {
 // CHECK-NEXT:  [[val5:%[0-9]+]] = OpVectorShuffle %v3int [[f5]] [[f5]] 0 1 2
 // CHECK-NEXT:                  OpStore %a5 [[val5]]
   int3   a5 = t5.mips[pos][pos3];
+
+  // The mip level and the coordinate should be incremented once each.
+  // The fetch should use their values from before the increment.
+  // CHECK-NEXT: [[l6:%[0-9]+]] = OpLoad %uint %pos
+  // CHECK-NEXT: [[i6:%[0-9]+]] = OpIAdd %uint [[l6]] %uint_1
+  // CHECK-NEXT: OpStore %pos [[i6]]
+  // CHECK-NEXT: [[p6:%[0-9]+]] = OpLoad %v2uint %pos2
+  // CHECK-NEXT: [[j6:%[0-9]+]] = OpIAdd %v2uint [[p6]]
+  // CHECK-NEXT: OpStore %pos2 [[j6]]
+  // CHECK-NEXT: [[t6:%[0-9]+]] = OpLoad %type_2d_image %t2
+  // CHECK-NEXT: [[f6:%[0-9]+]] = OpImageFetch %v4int [[t6]] [[p6]] Lod [[l6]]
+  // CHECK-NEXT: [[v6:%[0-9]+]] = OpVectorShuffle %v2int [[f6]] [[f6]] 0 1
+  // CHECK-NEXT: [[e6:%[0-9]+]] = OpCompositeExtract %int [[v6]] 1
+  // CHECK-NEXT: OpStore %a6 [[e6]]
+  int a6 = t2.mips[pos++][pos2++].y;
 }
