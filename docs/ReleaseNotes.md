@@ -52,6 +52,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
 - SPIR-V debug info for mesh shader output writes now points to the
   assignment rather than to the output declaration.
+- SPIR-V debug info now emits a lexical scope for `for` loops in HLSL 2021 and
+  later, so variables declared in the loop header are scoped to the loop
+  [#8514](https://github.com/microsoft/DirectXShaderCompiler/issues/8514).
 
 #### Bug Fixes
 

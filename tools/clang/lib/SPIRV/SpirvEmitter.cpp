@@ -2811,6 +2811,34 @@ void SpirvEmitter::doForStmt(const ForStmt *forStmt,
       attrs.empty() ? spv::LoopControlMask::MaskNone
                     : translateLoopAttribute(forStmt, *attrs.front());
 
+  // Before HLSL 2021, declarations in the loop header belong to the enclosing
+  // scope, so the loop only gets its own lexical block from HLSL 2021 on.
+  const bool emitLoopScope =
+      spirvOptions.debugInfoRich &&
+      astContext.getLangOpts().HLSLVersion >= hlsl::LangStd::v2021;
+  RichDebugInfo *info = nullptr;
+  if (emitLoopScope) {
+    const SourceManager &sm = astContext.getSourceManager();
+    const SourceLocation loc = forStmt->getForLoc();
+    const uint32_t line = sm.getPresumedLineNumber(loc);
+    const uint32_t column = sm.getPresumedColumnNumber(loc);
+    info = getOrCreateRichDebugInfo(loc);
+    SpirvDebugLexicalBlock *debugLexicalBlock =
+        spvBuilder.createDebugLexicalBlock(info->source, line, column,
+                                           info->scopeStack.back());
+
+    // Add this lexical block to the stack of lexical scopes.
+    spvContext.pushDebugLexicalScope(info, debugLexicalBlock);
+
+    // Update or add DebugScope.
+    if (spvBuilder.getInsertPoint()->empty()) {
+      spvBuilder.getInsertPoint()->updateDebugScope(
+          new (spvContext) SpirvDebugScope(debugLexicalBlock));
+    } else if (!spvBuilder.isCurrentBasicBlockTerminated()) {
+      spvBuilder.createDebugScope(debugLexicalBlock);
+    }
+  }
+
   const Stmt *initStmt = forStmt->getInit();
   const Stmt *body = forStmt->getBody();
   const Expr *check = forStmt->getCond();
@@ -2934,6 +2962,14 @@ void SpirvEmitter::doForStmt(const ForStmt *forStmt,
   // Done with the current scope's continue block and merge block.
   continueStack.pop();
   breakStack.pop();
+
+  if (emitLoopScope) {
+    // We are done with processing this for statement. Remove its lexical block
+    // from the stack of lexical scopes.
+    spvContext.popDebugLexicalScope(info);
+    if (!spvBuilder.isCurrentBasicBlockTerminated())
+      spvBuilder.createDebugScope(spvContext.getCurrentLexicalScope());
+  }
 }
 
 void SpirvEmitter::doIfStmt(const IfStmt *ifStmt,
