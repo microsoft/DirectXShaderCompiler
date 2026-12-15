@@ -50,9 +50,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
    and possibly altering the output of shaders that made use of it. 
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
+- SPIR-V debug info for mesh shader output writes now points to the
+  assignment rather than to the output declaration.
 - SPIR-V debug info now reports source columns from the original source
-  rather than from preprocessed output
-  [#9022](https://github.com/microsoft/DirectXShaderCompiler/issues/9022).
+  rather than from preprocessed output.
 
 #### Bug Fixes
 
