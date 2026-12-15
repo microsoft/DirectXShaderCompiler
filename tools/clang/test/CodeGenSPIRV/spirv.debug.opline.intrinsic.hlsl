@@ -23,9 +23,9 @@ void main() {
 
 // CHECK:                      OpLine [[file]] 29 9
 // CHECK-NEXT: [[v4ix:%[0-9]+]] = OpCompositeExtract %uint {{%[0-9]+}} 0
-// CHECK-NEXT:      {{%[0-9]+}} = OpShiftLeftLogical %uint [[v4ix]] %uint_8
-// CHECK-NEXT:      {{%[0-9]+}} = OpShiftLeftLogical %uint [[v4ix]] %uint_16
-// CHECK-NEXT:      {{%[0-9]+}} = OpShiftLeftLogical %uint [[v4ix]] %uint_24
+// CHECK-NEXT:      {{%[0-9]+}} = OpShiftRightLogical %uint [[v4ix]] %uint_8
+// CHECK-NEXT:      {{%[0-9]+}} = OpShiftRightLogical %uint [[v4ix]] %uint_16
+// CHECK-NEXT:      {{%[0-9]+}} = OpShiftRightLogical %uint [[v4ix]] %uint_24
   v4i = msad4(v4i.x, v4i.xy, v4i);
 // CHECK:      OpLine [[file]] 29 3
 // CHECK-NEXT: OpStore %v4i {{%[0-9]+}}
