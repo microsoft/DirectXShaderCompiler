@@ -1859,10 +1859,6 @@ public:
               OverrideInputSize);
       }
 
-      bool FailIfRequirementsNotMet = false;
-#ifdef _HLK_CONF
-      FailIfRequirementsNotMet = true;
-#endif
       WEX::TestExecution::RuntimeParameters::TryGetValue(
           L"FailIfRequirementsNotMet", FailIfRequirementsNotMet);
 
@@ -1941,6 +1937,7 @@ public:
 
 protected:
   CComPtr<ID3D12Device> D3DDevice;
+  bool FailIfRequirementsNotMet = false;
 
 private:
   bool Initialized = false;
@@ -1958,6 +1955,13 @@ public:
   TEST_CLASS_PROPERTY("Kits.TestId", "81db1ff8-5bc5-48a1-8d7b-600fc600a677")
   TEST_CLASS_PROPERTY("Kits.Description",
                       "Validates required SM 6.9 vectorized DXIL operations")
+  TEST_CLASS_PROPERTY(L"Kits.Parameter", L"FailIfRequirementsNotMet")
+  TEST_CLASS_PROPERTY(
+      L"Kits.Parameter.FailIfRequirementsNotMet.Description",
+      L"Fail the test instead of skipping when the device does not meet the "
+      L"test requirements.")
+  TEST_CLASS_PROPERTY(L"Kits.Parameter.FailIfRequirementsNotMet.Default",
+                      L"True")
   TEST_CLASS_PROPERTY(
       "Kits.Specification",
       "Device.Graphics.D3D12.DXILCore.ShaderModel69.CoreRequirement")
@@ -3050,6 +3054,13 @@ public:
   TEST_CLASS_PROPERTY(
       "Kits.Description",
       "Validates required double precision SM 6.9 vectorized DXIL operations")
+  TEST_CLASS_PROPERTY(L"Kits.Parameter", L"FailIfRequirementsNotMet")
+  TEST_CLASS_PROPERTY(
+      L"Kits.Parameter.FailIfRequirementsNotMet.Description",
+      L"Fail the test instead of skipping when the device does not meet the "
+      L"test requirements.")
+  TEST_CLASS_PROPERTY(L"Kits.Parameter.FailIfRequirementsNotMet.Default",
+                      L"True")
   TEST_METHOD_PROPERTY(
       "Kits.Specification",
       "Device.Graphics.D3D12.DXILCore.ShaderModel69.DoublePrecision.Optional")
@@ -3058,14 +3069,18 @@ public:
 
   TEST_CLASS_SETUP(setupClass) {
     const bool result = TestClassCommon::setupClass();
-#ifndef _HLK_CONF
     if (result && !doesDeviceSupportDouble(D3DDevice)) {
-      WEX::Logging::Log::Comment(
-          L"Skipping test as device does not support double precision.");
-      WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+      if (FailIfRequirementsNotMet) {
+        hlsl_test::LogErrorFmt(
+            L"Device does not support double precision, resulting in test "
+            L"failure, since FailIfRequirementsNotMet is set.");
+      } else {
+        WEX::Logging::Log::Comment(
+            L"Skipping test as device does not support double precision.");
+        WEX::Logging::Log::Result(WEX::Logging::TestResults::Skipped);
+      }
       return false;
     }
-#endif
     return result;
   }
 
