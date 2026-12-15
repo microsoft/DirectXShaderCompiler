@@ -917,8 +917,8 @@ bool DeclResultIdMapper::createStageOutputVar(const DeclaratorDecl *decl,
       storedValue == nullptr || spvContext.isGS() || spvContext.isMS();
 
   StageVarDataBundle stageVarData = {
-      decl, &inheritSemantic, false,     sigPoint,
-      type, arraySize,        "out.var", llvm::None};
+      decl,      &inheritSemantic, false,      sigPoint, type,
+      arraySize, "out.var",        llvm::None, {}};
   return createStageVars(stageVarData, /*asInput=*/false, &storedValue,
                          noWriteBack);
 }
@@ -937,8 +937,8 @@ bool DeclResultIdMapper::createStageOutputVar(const DeclaratorDecl *decl,
   SemanticInfo inheritSemantic = {};
 
   StageVarDataBundle stageVarData = {
-      decl, &inheritSemantic, false,     sigPoint,
-      type, arraySize,        "out.var", invocationId};
+      decl,      &inheritSemantic, false,        sigPoint, type,
+      arraySize, "out.var",        invocationId, {}};
   return createStageVars(stageVarData, /*asInput=*/false, &storedValue,
                          /*noWriteBack=*/false);
 }
@@ -986,7 +986,8 @@ bool DeclResultIdMapper::createStageInputVar(const ParmVarDecl *paramDecl,
         type,
         arraySize,
         "in.var",
-        llvm::None};
+        llvm::None,
+        {}};
     return createStageVars(stageVarData, /*asInput=*/true, loadedValue,
                            /*noWriteBack=*/false);
   }
