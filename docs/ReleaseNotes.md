@@ -50,6 +50,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 - `lit` now computes the specular term as `pow(n_dot_h, m)`, matching DXIL
    and possibly altering the output of shaders that made use of it. 
 - `lit`'s `half` overload no longer produces invalid SPIR-V.
+- SPIR-V debug info for mesh shader output writes now points to the
+  assignment rather than to the output declaration.
 - Rich debug info now emits a `DebugGlobalVariable` for the `$Globals` block
   and a `DebugTypeMember` for each uniform member, so debuggers can
   distinguish member storage.

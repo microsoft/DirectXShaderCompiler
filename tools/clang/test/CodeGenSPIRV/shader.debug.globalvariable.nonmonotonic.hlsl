@@ -12,8 +12,8 @@ float4 main() : SV_Target {
 // the last-declared field's end (c1 -> offset 16 bytes + 4 bytes = 20 bytes
 // -> 160 bits, which is what the old code produced).
 //
-// The DebugTypeComposite `Size` operand is the last-but-two operand before
-// the parent CU and linkage-name; we pin an OpConstant that must equal or
+// The DebugTypeComposite `Size` operand follows the parent CU and
+// linkage-name operands; we pin an OpConstant that must equal or
 // exceed 1312 bits. The simplest FileCheck for that is to pin the constant
 // value directly:
 //
