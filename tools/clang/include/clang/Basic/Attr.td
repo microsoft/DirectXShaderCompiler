@@ -963,6 +963,13 @@ def HLSLBuiltinCall : InheritableAttr {
   let Documentation = [Undocumented];
 }
 
+def HLSLIntrinsicLookupMarker : Attr {
+  let Spellings = [];
+  let Subjects = SubjectList<[Function]>;
+  let SemaHandler = 0;
+  let Documentation = [Undocumented];
+}
+
 def HLSLVector : InheritableAttr {
   let Spellings = []; // No spellings!
   let Subjects = SubjectList<[CXXRecord]>;
@@ -1200,6 +1207,16 @@ def HLSLNonAutoDeducible : InheritableAttr {
 
 def HLSLHitObject : InheritableAttr {
   let Spellings = []; // No spellings!
+  let Subjects = SubjectList<[CXXRecord]>;
+  let Documentation = [Undocumented];
+}
+
+// Vulkan SubpassInput / SubpassInputMS Attribute
+// Marks the built-in SubpassInput<T> and SubpassInputMS<T,S> record types as
+// distinct from any user-defined type with the same unqualified name.
+def HLSLVkSubpassInput : InheritableAttr {
+  let Spellings = []; // No spellings!
+  let Args = [BoolArgument<"IsMultiSampled">];
   let Subjects = SubjectList<[CXXRecord]>;
   let Documentation = [Undocumented];
 }
@@ -1564,15 +1581,15 @@ def VKImageFormat : InheritableAttr {
   let Documentation = [Undocumented];
 }
 
-def SubpassInput : SubsetSubject<
+def SubpassInputVar : SubsetSubject<
     Var,
-    [{S->hasGlobalStorage() && S->getType()->getAs<RecordType>() &&
-      (S->getType()->getAs<RecordType>()->getDecl()->getName() == "SubpassInput" ||
-       S->getType()->getAs<RecordType>()->getDecl()->getName() == "SubpassInputMS")}]>;
+    [{S->hasGlobalStorage() &&
+      (hlsl::IsHLSLSubpassInputType(S->getType()) ||
+       hlsl::IsHLSLSubpassInputMSType(S->getType()))}]>;
 
 def VKInputAttachmentIndex : InheritableAttr {
   let Spellings = [CXX11<"vk", "input_attachment_index">];
-  let Subjects = SubjectList<[SubpassInput], ErrorDiag, "ExpectedSubpassInput">;
+  let Subjects = SubjectList<[SubpassInputVar], ErrorDiag, "ExpectedSubpassInput">;
   let Args = [IntArgument<"index">];
   let LangOpts = [SPIRV];
   let Documentation = [Undocumented];

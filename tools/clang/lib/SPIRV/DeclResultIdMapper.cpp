@@ -1056,6 +1056,19 @@ DeclResultIdMapper::createFnVar(const VarDecl *var,
   return varInstr;
 }
 
+void DeclResultIdMapper::registerFnVarAlias(const VarDecl *var,
+                                            SpirvInstruction *varInstr) {
+  assert(varInstr);
+  registerVariableForDecl(var, createDeclSpirvInfo(varInstr));
+}
+
+bool DeclResultIdMapper::hasFnVarAlias(const VarDecl *var) const {
+  const DeclSpirvInfo *info = getDeclSpirvInfo(var);
+  if (!info || !info->instr)
+    return false;
+  return !isa<SpirvVariable>(info->instr);
+}
+
 SpirvDebugGlobalVariable *DeclResultIdMapper::createDebugGlobalVariable(
     SpirvVariable *var, const QualType &type, const SourceLocation &loc,
     const StringRef &name) {
@@ -3795,6 +3808,16 @@ bool DeclResultIdMapper::createStageVars(StageVarDataBundle &stageVarData,
       return false;
     }
 
+    // DXIL replaces a pixel shader SV_CullPrimitive input with 0, and
+    // CullPrimitiveEXT can't be used in fragment shaders. An explicit
+    // vk::builtin still takes precedence.
+    if (semanticKind == hlsl::Semantic::Kind::CullPrimitive &&
+        sigPointKind == hlsl::SigPoint::Kind::PSIn &&
+        !stageVarData.decl->hasAttr<VKBuiltInAttr>()) {
+      *value = spvBuilder.getConstantNull(stageVarData.type);
+      return true;
+    }
+
     // Special handling of certain mappings between HLSL semantics and
     // SPIR-V builtins:
     // * SV_CullDistance/SV_ClipDistance are outsourced to GlPerVertex.
@@ -4565,6 +4588,8 @@ SpirvVariable *DeclResultIdMapper::createSpirvStageVar(
   }
   // According to DXIL spec, the StencilRef SV can only be used by PSOut.
   case hlsl::Semantic::Kind::StencilRef: {
+    spvBuilder.addExecutionMode(
+        entryFunction, spv::ExecutionMode::StencilRefReplacingEXT, {}, srcLoc);
     stageVar->setIsSpirvBuiltin();
     return spvBuilder.addStageBuiltinVar(type, sc, BuiltIn::FragStencilRefEXT,
                                          isPrecise, srcLoc);
@@ -4700,10 +4725,6 @@ SpirvVariable *DeclResultIdMapper::createSpirvStageVar(
   // be used as MSOut.
   case hlsl::Semantic::Kind::CullPrimitive: {
     switch (sigPointKind) {
-    case hlsl::SigPoint::Kind::PSIn:
-      stageVar->setIsSpirvBuiltin();
-      return spvBuilder.addStageBuiltinVar(type, sc, BuiltIn::CullPrimitiveEXT,
-                                           isPrecise, srcLoc);
     case hlsl::SigPoint::Kind::MSPOut:
       stageVar->setIsSpirvBuiltin();
       return spvBuilder.addStageBuiltinVar(type, sc, BuiltIn::CullPrimitiveEXT,
