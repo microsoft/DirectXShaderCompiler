@@ -4,16 +4,15 @@
 // QuadAny called before WaveActiveAnyTrue.
 // Don't be sensitive to HL Opcode because those can change.
 // CHECK: call i1 [[QuadAny:@"[^"]+"]](i32
-// CHECK: call i1 [[WaveActiveAnyTrue:@"[^".]+\.[^.]+\.[^.]+\.wave[^"][^"]+"]](i32
-// ^ matches  call i1 @"dx.hl.op.wave.i1 (i32, i1)"(i32
+// CHECK: call i1 [[WaveActiveAnyTrue:@"[^"]+"]](i32
 
 // Ensure HL declarations are not collapsed when attributes differ
 // CHECK-DAG: declare i1 [[QuadAny]]({{.*}}) #[[AttrQuadAny:[0-9]+]]
 // CHECK-DAG: declare i1 [[WaveActiveAnyTrue]]({{.*}}) #[[AttrWaveActiveAnyTrue:[0-9]+]]
 
 // Ensure correct attributes for each HL intrinsic
-// CHECK-DAG: attributes #[[AttrQuadAny]] = { nounwind }
-// CHECK-DAG: attributes #[[AttrWaveActiveAnyTrue]] = { nounwind "dx.wave-sensitive"="y" }
+// CHECK-DAG: attributes #[[AttrQuadAny]] = { convergent nounwind }
+// CHECK-DAG: attributes #[[AttrWaveActiveAnyTrue]] = { convergent nounwind "dx.wave-sensitive"="y" }
 
 // Ensure WaveActiveAnyTrue not eliminated in final DXIL:
 // CHECKDXIL: call i32 @dx.op.quadOp.i32(

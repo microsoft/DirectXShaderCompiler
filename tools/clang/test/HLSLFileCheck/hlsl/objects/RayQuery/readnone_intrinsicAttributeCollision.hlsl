@@ -14,7 +14,7 @@
 
 // Ensure correct attributes for each HL intrinsic
 // CHECK-DAG: attributes #[[AttrEvauluateAttributeCentroid]] = { nounwind readnone }
-// CHECK-DAG: attributes #[[AttrQuadReadAcrossX]] = { nounwind }
+// CHECK-DAG: attributes #[[AttrQuadReadAcrossX]] = { convergent nounwind }
 
 // Ensure EvaluateAttributeCentroid not eliminated in final DXIL:
 // CHECKDXIL: call float @dx.op.evalCentroid.f32(

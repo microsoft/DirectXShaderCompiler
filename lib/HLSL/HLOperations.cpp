@@ -497,6 +497,10 @@ static AttributeSet GetHLFunctionAttributes(LLVMContext &C,
   copyAttr(Attribute::ReadNone);
   copyStrAttr(HLWaveSensitive);
 
+  // Wave-sensitive operations depend on which lanes execute the call together.
+  if (attribs.hasAttribute(AttributeSet::FunctionIndex, HLWaveSensitive))
+    addAttr(Attribute::Convergent);
+
   switch (group) {
   case HLOpcodeGroup::HLUnOp:
   case HLOpcodeGroup::HLBinOp:
@@ -532,6 +536,15 @@ static AttributeSet GetHLFunctionAttributes(LLVMContext &C,
     case IntrinsicOp::IOP_ddy:
     case IntrinsicOp::IOP_ddy_coarse:
     case IntrinsicOp::IOP_ddy_fine:
+    // These operations need other lanes to participate even though they
+    // don't carry the wave-sensitive attribute used for loop breaks.
+    case IntrinsicOp::IOP_WaveReadLaneAt:
+    case IntrinsicOp::IOP_QuadReadLaneAt:
+    case IntrinsicOp::IOP_QuadReadAcrossX:
+    case IntrinsicOp::IOP_QuadReadAcrossY:
+    case IntrinsicOp::IOP_QuadReadAcrossDiagonal:
+    case IntrinsicOp::IOP_QuadAny:
+    case IntrinsicOp::IOP_QuadAll:
       addAttr(Attribute::Convergent);
       break;
     case IntrinsicOp::IOP_DeviceMemoryBarrierWithGroupSync:
