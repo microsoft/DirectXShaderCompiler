@@ -1,4 +1,5 @@
-; RUN: opt < %s -jump-threading -loop-rotate -instcombine -indvars -loop-unroll -simplifycfg -S -verify-dom-info -verify-loop-info > %t
+; HLSL Change: DXC's opt does not expose -verify-dom-info or -verify-loop-info.
+; RUN: opt < %s -jump-threading -loop-rotate -instcombine -indvars -loop-unroll -simplifycfg -S > %t
 ; RUN: grep "store volatile" %t | count 3
 ; RUN: not grep "br label" %t
 
