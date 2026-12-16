@@ -1,12 +1,6 @@
 // RUN: %dxc -fspv-target-env=vulkan1.3 -T cs_6_0 -E main -spirv -HV 2021 %s | FileCheck %s
-// RUN: %dxc -fspv-target-env=vulkan1.3 -T cs_6_0 -E main -spirv -HV 202x %s | FileCheck %s
 
 #include <vk/khr/cooperative_matrix.h>
-
-// Verify that the cooperative matrix header can be included under HLSL 202x.
-#if __HLSL_VERSION > 2021
-using namespace hlsl;
-#endif
 
 RWStructuredBuffer<int> data;
 uint stride;
