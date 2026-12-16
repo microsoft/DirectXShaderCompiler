@@ -3733,13 +3733,18 @@ SpirvVariable *DeclResultIdMapper::createSpirvInterfaceVariable(
   // function/parameter/variable. All are DeclaratorDecls.
   stageVarInstructions[cast<DeclaratorDecl>(stageVarData.decl)] = varInstr;
 
+  recordMSOutStageVar(stageVarData, varInstr);
+
+  return varInstr;
+}
+
+void DeclResultIdMapper::recordMSOutStageVar(
+    const StageVarDataBundle &stageVarData, SpirvVariable *varInstr) {
   const auto sigPointKind = stageVarData.sigPoint->GetKind();
   if (sigPointKind == hlsl::SigPoint::Kind::MSOut ||
       sigPointKind == hlsl::SigPoint::Kind::MSPOut)
     msOutStageVars.push_back({sigPointKind == hlsl::SigPoint::Kind::MSPOut,
                               stageVarData.fieldPath, varInstr});
-
-  return varInstr;
 }
 
 QualType DeclResultIdMapper::getTypeForSpirvStageVariable(
@@ -3905,8 +3910,10 @@ bool DeclResultIdMapper::createStageVars(StageVarDataBundle &stageVarData,
     if (glPerVertex.tryToAccess(
             sigPointKind, semanticKind, stageVarData.semantic->index,
             stageVarData.invocationId, value, noWriteBack,
-            /*vecComponent=*/nullptr, stageVarData.decl->getLocation()))
+            /*vecComponent=*/nullptr, stageVarData.decl->getLocation())) {
+      recordMSOutStageVar(stageVarData, nullptr);
       return true;
+    }
 
     SpirvVariable *varInstr = createSpirvInterfaceVariable(stageVarData);
     if (!varInstr) {

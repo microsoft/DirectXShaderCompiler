@@ -470,6 +470,11 @@ private:
     llvm::SmallVector<const FieldDecl *, 4> fieldPath;
   };
 
+  /// \brief Records the stage variable created for a mesh shader output
+  /// member, or null for one that has none. See getMSOutStageVar().
+  void recordMSOutStageVar(const StageVarDataBundle &stageVarData,
+                           SpirvVariable *varInstr);
+
   /// \brief Returns the SPIR-V information for the given decl.
   /// Returns nullptr if no such decl was previously registered.
   const DeclSpirvInfo *getDeclSpirvInfo(const ValueDecl *decl) const;
@@ -577,7 +582,11 @@ public:
   getMSOutStageVar(bool perPrimitive,
                    llvm::ArrayRef<const FieldDecl *> fieldPath) const {
     // Entry points sharing an output type each create their own variables,
-    // and the newest ones belong to the entry point being emitted.
+    // and the newest ones belong to the entry point being emitted. Helpers
+    // with mesh output parameters are emitted after all entry points, so the
+    // records of earlier entry points are kept. A clip or cull distance has a
+    // record without a variable, so that it does not find an earlier entry
+    // point's variable for the same member.
     for (const auto &stageVar : llvm::reverse(msOutStageVars))
       if (stageVar.perPrimitive == perPrimitive &&
           llvm::makeArrayRef(stageVar.fieldPath) == fieldPath)
@@ -1081,7 +1090,8 @@ private:
   llvm::DenseMap<const ValueDecl *, SpirvVariable *> stageVarInstructions;
 
   /// A stage variable of a mesh shader output, with the path of fields it was
-  /// created for. See getMSOutStageVar().
+  /// created for. instr is null for a clip or cull distance, which GlPerVertex
+  /// handles. See getMSOutStageVar().
   struct MSOutStageVar {
     bool perPrimitive;
     llvm::SmallVector<const FieldDecl *, 4> fieldPath;
