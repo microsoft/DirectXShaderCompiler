@@ -21,13 +21,12 @@ struct PrimOut {
 // CHECK: OpEntryPoint MeshEXT %ms1 "ms1" {{.*}}%out_var_COLOR0 %out_var_COLOR1 %out_var_COLOR2 %out_var_COLOR3
 // CHECK: OpEntryPoint MeshEXT %ms2 "ms2" {{.*}}%out_var_COLOR0_0 %out_var_COLOR1_0 %out_var_COLOR2_0 %out_var_COLOR3_0
 
-// CHECK: %ms1 = OpFunction
-// CHECK-NOT: OpFunctionEnd
+// CHECK-LABEL: %ms1 = OpFunction
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR0 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR1 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR2 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR3 %int_0
-// CHECK: OpFunctionEnd
+// CHECK-LABEL: OpFunctionEnd
 [shader("mesh")]
 [outputtopology("triangle")]
 [numthreads(1, 1, 1)]
@@ -41,13 +40,12 @@ void ms1(out vertices VertOut verts[3], out primitives PrimOut prims[1],
   tris[0] = uint3(0, 1, 2);
 }
 
-// CHECK: %ms2 = OpFunction
-// CHECK-NOT: OpFunctionEnd
+// CHECK-LABEL: %ms2 = OpFunction
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR0_0 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR1_0 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR2_0 %int_0
 // CHECK-DAG: OpAccessChain %_ptr_Output_v4float %out_var_COLOR3_0 %int_0
-// CHECK: OpFunctionEnd
+// CHECK-LABEL: OpFunctionEnd
 [shader("mesh")]
 [outputtopology("triangle")]
 [numthreads(1, 1, 1)]
