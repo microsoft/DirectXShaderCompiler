@@ -581,17 +581,8 @@ public:
   SpirvVariable *
   getMSOutStageVar(bool perPrimitive,
                    llvm::ArrayRef<const FieldDecl *> fieldPath) const {
-    // Entry points sharing an output type each create their own variables,
-    // and the newest ones belong to the entry point being emitted. Helpers
-    // with mesh output parameters are emitted after all entry points, so the
-    // records of earlier entry points are kept. A clip or cull distance has a
-    // record without a variable, so that it does not find an earlier entry
-    // point's variable for the same member.
-    for (const auto &stageVar : llvm::reverse(msOutStageVars))
-      if (stageVar.perPrimitive == perPrimitive &&
-          llvm::makeArrayRef(stageVar.fieldPath) == fieldPath)
-        return stageVar.instr;
-    return nullptr;
+    const auto *record = findMSOutStageVar(perPrimitive, fieldPath);
+    return record ? record->instr : nullptr;
   }
 
   /// \brief Returns the semantic that the stage variable for the given mesh
@@ -600,10 +591,8 @@ public:
   SemanticInfo
   getMSOutStageVarSemantic(bool perPrimitive,
                            llvm::ArrayRef<const FieldDecl *> fieldPath) const {
-    if (const auto *var = getMSOutStageVar(perPrimitive, fieldPath))
-      for (const auto &stageVar : stageVars)
-        if (stageVar.getSpirvInstr() == var)
-          return stageVar.getSemanticInfo();
+    if (const auto *record = findMSOutStageVar(perPrimitive, fieldPath))
+      return record->semantic;
     return getStageVarSemantic(fieldPath.back());
   }
 
@@ -1096,8 +1085,28 @@ private:
     bool perPrimitive;
     llvm::SmallVector<const FieldDecl *, 4> fieldPath;
     SpirvVariable *instr;
+    // The semantic the variable was created with, or the member's own for a
+    // clip or cull distance.
+    SemanticInfo semantic;
   };
   llvm::SmallVector<MSOutStageVar, 8> msOutStageVars;
+
+  /// \brief Returns the newest record for the given mesh shader output member,
+  /// or null if it has none. Entry points sharing an output type each create
+  /// their own variables, and the newest ones belong to the entry point being
+  /// emitted. Helpers with mesh output parameters are emitted after all entry
+  /// points, so the records of earlier entry points are kept. A clip or cull
+  /// distance has a record without a variable, so that it does not find an
+  /// earlier entry point's variable for the same member.
+  const MSOutStageVar *
+  findMSOutStageVar(bool perPrimitive,
+                    llvm::ArrayRef<const FieldDecl *> fieldPath) const {
+    for (const auto &record : llvm::reverse(msOutStageVars))
+      if (record.perPrimitive == perPrimitive &&
+          llvm::makeArrayRef(record.fieldPath) == fieldPath)
+        return &record;
+    return nullptr;
+  }
 
   /// Special case for the Indices builtin:
   /// - this builtin has a different layout in HLSL & SPIR-V, meaning it

@@ -3744,7 +3744,8 @@ void DeclResultIdMapper::recordMSOutStageVar(
   if (sigPointKind == hlsl::SigPoint::Kind::MSOut ||
       sigPointKind == hlsl::SigPoint::Kind::MSPOut)
     msOutStageVars.push_back({sigPointKind == hlsl::SigPoint::Kind::MSPOut,
-                              stageVarData.fieldPath, varInstr});
+                              stageVarData.fieldPath, varInstr,
+                              *stageVarData.semantic});
 }
 
 QualType DeclResultIdMapper::getTypeForSpirvStageVariable(
