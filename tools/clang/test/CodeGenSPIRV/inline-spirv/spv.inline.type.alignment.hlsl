@@ -1,4 +1,14 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s --check-prefix=DBG
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=rich %s -spirv | FileCheck %s --check-prefix=DBG
+
+// Members with a vk::SpirvType have no debug type and are left out of the
+// $Globals debug info.
+// DBG: [[end:%[0-9]+]] = OpString "end"
+// DBG-NOT: DebugTypeMember
+// DBG: DebugTypeMember [[end]]
+// DBG-NOT: DebugTypeMember
+// DBG: DebugGlobalVariable {{.*}} %_Globals
 
 typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 1, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > type1;
 typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 32, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > type2;

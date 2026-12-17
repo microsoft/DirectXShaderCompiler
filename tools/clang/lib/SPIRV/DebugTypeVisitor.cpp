@@ -30,6 +30,23 @@ void addTemplateTypeAndItsParamsToModule(SpirvModule *module,
   module->addDebugInfo(tempType);
 }
 
+namespace {
+// Returns false for types that have no debug type, such as vk::SpirvType or
+// arrays of or pointers to it.
+bool hasDebugType(const SpirvType *type) {
+  while (true) {
+    if (const auto *arrType = dyn_cast<ArrayType>(type))
+      type = arrType->getElementType();
+    else if (const auto *rtArrType = dyn_cast<RuntimeArrayType>(type))
+      type = rtArrType->getElementType();
+    else if (const auto *ptrType = dyn_cast<SpirvPointerType>(type))
+      type = ptrType->getPointeeType();
+    else
+      return !isa<SpirvIntrinsicType>(type);
+  }
+}
+} // namespace
+
 void DebugTypeVisitor::setDefaultDebugInfo(SpirvDebugInstruction *instr) {
   instr->setAstResultType(astContext.VoidTy);
   instr->setResultType(context.getVoidType());
@@ -99,6 +116,13 @@ void DebugTypeVisitor::addDebugTypeForMemberVariables(
       continue;
     }
 
+    // Advance to this member's declaration even if the member is skipped.
+    const SourceLocation loc = location();
+
+    // Leave out members whose type has no debug type, such as vk::SpirvType.
+    if (!hasDebugType(field.type))
+      continue;
+
     // Lower this member's debug type.
     auto *memberDebugType = lowerToDebugType(field.type);
 
@@ -115,7 +139,6 @@ void DebugTypeVisitor::addDebugTypeForMemberVariables(
                               ? *field.sizeInBytes * 8
                               : memberDebugType->getSizeInBits();
 
-    const SourceLocation loc = location();
     uint32_t line = sm.getPresumedLineNumber(loc);
     uint32_t column = sm.getPresumedColumnNumber(loc);
     const auto *debugInfo = getOrCreateRichDebugInfo(loc);

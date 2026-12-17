@@ -1,0 +1,27 @@
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=rich %s -spirv | FileCheck %s
+
+// Members that point to a vk::SpirvType have no debug type and are left out of
+// the $Globals debug info.
+
+typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 1, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > u8;
+
+struct S {
+  vk::BufferPointer<u8> p;
+  int x;
+};
+
+// CHECK-NOT: OpString "p"
+// CHECK-DAG: [[x:%[0-9]+]] = OpString "x"
+// CHECK-DAG: [[s:%[0-9]+]] = OpString "s"
+// CHECK-DAG: [[end:%[0-9]+]] = OpString "end"
+// CHECK-DAG: DebugTypeMember [[x]]
+// CHECK-DAG: DebugTypeMember [[s]]
+// CHECK-DAG: DebugTypeMember [[end]]
+// CHECK: DebugGlobalVariable {{.*}} %_Globals
+S s;
+int end;
+
+[[vk::ext_capability(/* Int8 */ 39)]]
+void main() {
+}
