@@ -300,20 +300,6 @@ bool isInputPatch(QualType type) { return hlsl::IsHLSLInputPatchType(type); }
 
 bool isOutputPatch(QualType type) { return hlsl::IsHLSLOutputPatchType(type); }
 
-bool isSubpassInput(QualType type) {
-  if (const HLSLVkSubpassInputAttr *Attr =
-          getAttr<HLSLVkSubpassInputAttr>(type))
-    return !Attr->getIsMultiSampled();
-  return false;
-}
-
-bool isSubpassInputMS(QualType type) {
-  if (const HLSLVkSubpassInputAttr *Attr =
-          getAttr<HLSLVkSubpassInputAttr>(type))
-    return Attr->getIsMultiSampled();
-  return false;
-}
-
 bool isArrayType(QualType type, QualType *elemType, uint32_t *elemCount) {
   if (const auto *arrayType = type->getAsArrayTypeUnsafe()) {
     if (elemType)
@@ -349,7 +335,8 @@ bool isResourceType(QualType type) {
     type = type->getAsArrayTypeUnsafe()->getElementType();
   }
 
-  if (isSubpassInput(type) || isSubpassInputMS(type) || isInputPatch(type) ||
+  if (hlsl::IsHLSLSubpassInputType(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type) || isInputPatch(type) ||
       isOutputPatch(type))
     return true;
 
@@ -1059,7 +1046,8 @@ bool isOpaqueType(QualType type) {
       resKind == hlsl::DXIL::ResourceKind::RTAccelerationStructure ||
       hlsl::IsHLSLRayQueryType(type))
     return true;
-  if (isSubpassInput(type) || isSubpassInputMS(type))
+  if (hlsl::IsHLSLSubpassInputType(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type))
     return true;
   return false;
 }
@@ -1075,8 +1063,9 @@ std::string getHlslResourceTypeName(QualType type) {
   // Use attribute-based checks to identify HLSL resource types.
   if (hlsl::IsHLSLResourceType(type) || hlsl::IsHLSLRayQueryType(type) ||
       hlsl::IsHLSLInputPatchType(type) || hlsl::IsHLSLOutputPatchType(type) ||
-      hlsl::IsHLSLStreamOutputType(type) || isSubpassInput(type) ||
-      isSubpassInputMS(type)) {
+      hlsl::IsHLSLStreamOutputType(type) ||
+      hlsl::IsHLSLSubpassInputType(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type)) {
     // Get resource type name with template params. Operation is safe because
     // type has already been null checked.
     return type.getLocalUnqualifiedType().getAsString();
@@ -1148,7 +1137,8 @@ bool isRelaxedPrecisionType(QualType type, const SpirvCodeGenOptions &opts) {
     auto resKind = hlsl::GetHLSLResourceKind(type);
     if (hlsl::DXIL::IsAnyTexture(resKind) ||
         resKind == hlsl::DXIL::ResourceKind::TypedBuffer ||
-        isSubpassInput(type) || isSubpassInputMS(type)) {
+        hlsl::IsHLSLSubpassInputType(type) ||
+        hlsl::IsHLSLSubpassInputMSType(type)) {
       const auto sampledType = hlsl::GetHLSLResourceResultType(type);
       return isRelaxedPrecisionType(sampledType, opts);
     }

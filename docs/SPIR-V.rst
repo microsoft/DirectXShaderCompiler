@@ -191,6 +191,7 @@ pixel shader:
 
 .. code:: hlsl
 
+  namespace vk {
   class SubpassInput<T> {
     T SubpassLoad();
   };
@@ -198,6 +199,7 @@ pixel shader:
   class SubpassInputMS<T> {
     T SubpassLoad(int sampleIndex);
   };
+  }
 
 In the above, ``T`` is a scalar or vector type. If omitted, it will defaults to
 ``float4``.
@@ -211,7 +213,7 @@ For example:
 
 .. code:: hlsl
 
-  [[vk::input_attachment_index(i)]] SubpassInput input;
+  [[vk::input_attachment_index(i)]] vk::SubpassInput input;
 
 A ``vk::input_attachment_index`` of ``i`` selects the ith entry in the input
 pass list. A subpass input without a ``vk::input_attachment_index`` will be
@@ -366,7 +368,7 @@ The namespace ``vk`` will be used for all Vulkan attributes:
   Allowed on global variables of boolean/integer/float types.
 - ``input_attachment_index(X)``: To associate the Xth entry in the input pass
   list to the annotated object. Only allowed on objects whose type are
-  ``SubpassInput`` or ``SubpassInputMS``.
+  ``vk::SubpassInput`` or ``vk::SubpassInputMS``.
 - ``builtin("X")``: For specifying an entity should be translated into a certain
   Vulkan builtin variable. Allowed on function parameters, function returns,
   and struct fields.
@@ -2102,9 +2104,11 @@ objects as untyped variables in ``UniformConstant`` storage class:
 The concrete descriptor type is selected at each heap access. For image,
 sampler, and texel buffer resources, DXC forms a runtime array of that
 descriptor type, decorates the array with a byte stride, and uses
-``OpUntypedAccessChainKHR`` followed by ``OpLoad``. The stride is an
-``ArrayStrideIdEXT`` decoration referencing a specialization constant rather
-than a literal ``ArrayStride`` (see `Descriptor heap array stride`_ below):
+``OpUntypedAccessChainKHR`` followed by ``OpLoad``. By default the stride is an
+``ArrayStrideIdEXT`` decoration referencing a constant built from
+``OpConstantSizeOfEXT``; a literal ``ArrayStride`` is emitted only when the
+stride is overridden on the command line (see `Descriptor heap array stride`_
+below):
 
 .. code:: spirv
 
@@ -2224,10 +2228,10 @@ Three further restrictions on heap accesses produce diagnostics:
 Descriptor heap array stride
 ++++++++++++++++++++++++++++
 
-All resource heap runtime arrays share a single ``ArrayStrideIdEXT`` decoration
-rather than a literal ``ArrayStride``, because descriptor sizes are not known
-until pipeline creation. The shared value is built from ``OpConstantSizeOfEXT``
-and ``OpSpecConstantOp`` and evaluates to
+By default, all resource heap runtime arrays share a single ``ArrayStrideIdEXT``
+decoration rather than a literal ``ArrayStride``, because descriptor sizes are
+not known until pipeline creation. The shared value is built from
+``OpConstantSizeOfEXT`` and ``OpSpecConstantOp`` and evaluates to
 ``max(sizeof(image_descriptor), sizeof(buffer_descriptor))``. The sampler heap
 carries its own ``ArrayStrideIdEXT`` equal to ``sizeof(sampler_descriptor)``.
 
@@ -2238,9 +2242,10 @@ types the shader actually uses; a module will normally contain both the
 placeholder type and the distinct image types its heap accesses lower to.
 
 The stride is a property of the heap layout, not of the shader's loads. DXC
-decides it before translating any function, from the shader stage and the
-``-fspv-extension`` list. When acceleration structure descriptors may be on the
-resource heap, the formula expands to a three-way max
+decides it before translating any function, either from explicit user input
+(``-fvk-resource-heap-stride`` and ``-fvk-sampler-heap-stride``, see below) or
+by calculating it from the shader stage and the ``-fspv-extension`` list. When
+acceleration structure descriptors may be on the resource heap, the formula expands to a three-way max
 ``max(max(sizeof(image_descriptor), sizeof(buffer_descriptor)), sizeof(acceleration_structure))``.
 A ray-tracing shader that only heap-loads a texture still gets the three-way
 max. DXC adds the acceleration structure term when either
@@ -2256,8 +2261,29 @@ of the listed extension (``RayQueryKHR``, ``RayTracingKHR`` or
 ``RayTracingNV``); if several are listed, ``SPV_KHR_ray_query`` is preferred,
 then ``SPV_KHR_ray_tracing``, then ``SPV_NV_ray_tracing``. A shader that is not
 a ray-tracing stage and heap-loads a ``RaytracingAccelerationStructure``
-without such an extension is rejected, because its stride would not cover the
-acceleration structure descriptor.
+without such an extension or ``-fvk-resource-heap-stride`` is rejected, because
+its stride would not cover the acceleration structure descriptor.
+
+The computed stride can be replaced with a literal using
+``-fvk-resource-heap-stride <N>`` and ``-fvk-sampler-heap-stride <N>``. They
+emit ``OpDecorate <array> ArrayStride N`` on every runtime array of the resource
+heap and of the sampler heap respectively. ``N`` must be a power of two in the
+inclusive range [8, 256]. Both flags require ``-spirv`` and
+``-fspv-use-descriptor-heap``, and are rejected otherwise because they would
+have no effect.
+
+For a heap with an override, no ``ArrayStrideIdEXT`` is emitted and no
+``OpConstantSizeOfEXT`` is built. The flags are independent: the other heap
+keeps its computed stride.
+
+The literal is not validated against the descriptor sizes of the target
+implementation. It must match the stride at which the application lays out
+descriptors in the heap, and be at least the size of the largest descriptor
+that may appear in it; otherwise heap indices select the wrong descriptors or
+read out of bounds.
+``-fvk-resource-heap-stride`` also disables the acceleration structure check
+above, so the stride must cover acceleration structure descriptors when the
+shader loads them from the heap.
 
 HLSL Expressions
 ================

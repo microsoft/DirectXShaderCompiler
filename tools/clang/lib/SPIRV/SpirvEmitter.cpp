@@ -29,6 +29,7 @@
 #include "clang/SPIRV/String.h"
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/APInt.h"
+#include "llvm/ADT/Optional.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Casting.h"
@@ -1381,6 +1382,47 @@ SpirvInstruction *SpirvEmitter::doExprEnsuringRValue(const Expr *E,
   return spvBuilder.createLoad(E->getType(), I, location, range);
 }
 
+static bool isMSOutputAccess(const Expr *expr,
+                             bool *viaMatrixElement = nullptr) {
+  expr = expr->IgnoreParenLValueCasts();
+  if (const auto *castExpr = dyn_cast<CastExpr>(expr))
+    if (castExpr->getCastKind() == CK_NoOp ||
+        castExpr->getCastKind() == CK_UncheckedDerivedToBase ||
+        castExpr->getCastKind() == CK_HLSLDerivedToBase ||
+        castExpr->getCastKind() == CK_HLSLVectorToScalarCast ||
+        castExpr->getCastKind() == CK_HLSLMatrixToScalarCast ||
+        (castExpr->getCastKind() == CK_HLSLVectorSplat &&
+         hlsl::GetHLSLVecSize(castExpr->getType()) == 1))
+      return isMSOutputAccess(castExpr->getSubExpr(), viaMatrixElement);
+  if (const auto *member = dyn_cast<MemberExpr>(expr)) {
+    if (const auto *decl = dyn_cast<VarDecl>(member->getMemberDecl()))
+      if (decl->isStaticDataMember())
+        return false;
+    return isMSOutputAccess(member->getBase(), viaMatrixElement);
+  }
+  if (const auto *subscript = dyn_cast<ArraySubscriptExpr>(expr))
+    return isMSOutputAccess(subscript->getBase(), viaMatrixElement);
+  if (const auto *swizzle = dyn_cast<HLSLVectorElementExpr>(expr))
+    return isMSOutputAccess(swizzle->getBase(), viaMatrixElement);
+  if (const auto *swizzle = dyn_cast<ExtMatrixElementExpr>(expr)) {
+    const bool result = isMSOutputAccess(swizzle->getBase(), viaMatrixElement);
+    if (result && viaMatrixElement)
+      *viaMatrixElement = true;
+    return result;
+  }
+  if (const auto *call = dyn_cast<CXXOperatorCallExpr>(expr))
+    if (call->getOperator() == OO_Subscript)
+      return isMSOutputAccess(call->getArg(0), viaMatrixElement);
+  if (const auto *ref = dyn_cast<DeclRefExpr>(expr)) {
+    const auto *decl = ref->getDecl();
+    return decl->hasAttr<HLSLOutAttr>() &&
+           (decl->hasAttr<HLSLVerticesAttr>() ||
+            decl->hasAttr<HLSLPrimitivesAttr>() ||
+            decl->hasAttr<HLSLIndicesAttr>());
+  }
+  return false;
+}
+
 SpirvInstruction *SpirvEmitter::loadIfGLValue(const Expr *expr,
                                               SourceRange rangeOverride) {
   // We are trying to load the value here, which is what an LValueToRValue
@@ -1807,9 +1849,9 @@ void SpirvEmitter::doFunctionDecl(const FunctionDecl *decl) {
         spvBuilder.createReturn(returnLoc);
       } else {
         // If the source code does not provide a proper return value for some
-        // control flow path, it's undefined behavior. We just return an
-        // undefined value here.
-        spvBuilder.createReturnValue(spvBuilder.getUndef(retType), returnLoc);
+        // control flow path, it's undefined behavior. OpUndef cannot be used
+        // for all return types, such as images and samplers in Vulkan.
+        spvBuilder.createUnreachable(returnLoc);
       }
     }
   }
@@ -3487,6 +3529,12 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
   llvm::SmallVector<SpirvInstruction *, 4> vars; // Variables for function call
   llvm::SmallVector<bool, 4> isTempVar;          // Temporary variable or not
   llvm::SmallVector<SpirvInstruction *, 4> args; // Evaluated arguments
+  struct MSOutCopyBack {
+    MSOutDest dest;
+    hlsl::VectorMemberAccessPositions accessor = {};
+  };
+  llvm::SmallVector<llvm::Optional<MSOutCopyBack>, 4> msOutCopyBacks;
+  llvm::SmallVector<bool, 4> msOutArgDiagnosed;
 
   if (const auto *memberCall = dyn_cast<CXXMemberCallExpr>(callExpr)) {
     const auto *memberFn = cast<CXXMethodDecl>(memberCall->getCalleeDecl());
@@ -3547,6 +3595,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
     // object. Use the evaluated argument.
     vars.push_back(args.back());
     isTempVar.push_back(false);
+    msOutCopyBacks.push_back(llvm::None);
+    msOutArgDiagnosed.push_back(false);
   }
 
   // Evaluate parameters
@@ -3636,7 +3686,66 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
                                              arg->getLocStart());
     }
 
-    auto *argInst = doExpr(arg);
+    // Unqualified 'out' element arguments use a temporary and are written
+    // back after the call. Mesh-qualified 'out' parameters write directly
+    // to Output variables. Whole-array copy-back and 'inout' reads are
+    // diagnosed below.
+    const bool isMSOutParam = (param->hasAttr<HLSLVerticesAttr>() ||
+                               param->hasAttr<HLSLPrimitivesAttr>() ||
+                               param->hasAttr<HLSLIndicesAttr>()) &&
+                              !param->hasAttr<HLSLInOutAttr>();
+    bool isMSOutMatrixElement = false;
+    const bool isMSOutArg = spvContext.isMS() && !isMSOutParam &&
+                            canActAsOutParmVar(param) &&
+                            isMSOutputAccess(arg, &isMSOutMatrixElement);
+    const bool isInMSOutArg = isMSOutArg && (param->hasAttr<HLSLInOutAttr>() ||
+                                             param->hasAttr<HLSLInAttr>());
+    // Keep lowering after diagnostics so enclosing expressions retain a value.
+    msOutCopyBacks.push_back(llvm::None);
+    msOutArgDiagnosed.push_back(false);
+    if (isInMSOutArg) {
+      emitError("output arrays of a mesh shader can not be read from",
+                arg->getExprLoc());
+      msOutArgDiagnosed.back() = true;
+    } else if (isMSOutArg && isMSOutMatrixElement) {
+      emitError(
+          "matrix element writes to mesh shader outputs are not supported",
+          arg->getExprLoc());
+      msOutArgDiagnosed.back() = true;
+    } else if (isMSOutArg) {
+      MSOutCopyBack copyBack;
+      const Expr *base = arg->IgnoreParens();
+      if (const auto *castExpr = dyn_cast<CastExpr>(base))
+        if (castExpr->getCastKind() == CK_HLSLVectorToScalarCast ||
+            castExpr->getCastKind() == CK_HLSLMatrixToScalarCast)
+          base = castExpr->getSubExpr()->IgnoreParens();
+      // Scalar swizzle chains can have size-one splats between the swizzles.
+      while (const auto *swizzle = dyn_cast<HLSLVectorElementExpr>(base)) {
+        condenseVectorElementExpr(swizzle, &base, &copyBack.accessor);
+        if (!hlsl::IsHLSLVecType(base->getType()) ||
+            hlsl::GetHLSLVecSize(base->getType()) != 1)
+          break;
+        copyBack.accessor.Count = 0;
+        const auto *castExpr = dyn_cast<CastExpr>(base);
+        if (!castExpr || castExpr->getCastKind() != CK_HLSLVectorSplat)
+          break;
+        base = castExpr->getSubExpr()->IgnoreParenLValueCasts();
+      }
+      base = base->IgnoreParenLValueCasts();
+      if (!collectMSOutDest(base, &copyBack.dest)) {
+        emitError("unsupported mesh shader output argument", arg->getExprLoc());
+        msOutArgDiagnosed.back() = true;
+      } else if (copyBack.dest.indices.empty()) {
+        emitError("passing a whole mesh shader output array to a parameter "
+                  "without a 'vertices', 'primitives' or 'indices' qualifier "
+                  "is not supported",
+                  arg->getExprLoc());
+        msOutArgDiagnosed.back() = true;
+      } else {
+        msOutCopyBacks.back() = std::move(copyBack);
+      }
+    }
+    auto *argInst = msOutCopyBacks.back() ? nullptr : doExpr(arg);
 
     bool isArgGlobalVarWithResourceType =
         argInfo && argInfo->getStorageClass() != spv::StorageClass::Function &&
@@ -3652,7 +3761,7 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
     // resolved by legalization.
     if ((argInfo || (argInst && !argInst->isRValue())) &&
         canActAsOutParmVar(param) && !isArgGlobalVarWithResourceType &&
-        paramTypeMatchesArgType(paramType, arg->getType())) {
+        !isMSOutArg && paramTypeMatchesArgType(paramType, arg->getType())) {
       // Based on SPIR-V spec, function parameter must be always Function
       // scope. In addition, we must pass memory object declaration argument
       // to function. If we pass an argument that is not function scope
@@ -3686,6 +3795,10 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
 
       // Update counter variable associated with function parameters
       tryToAssignCounterVar(param, arg);
+
+      // An 'out' parameter does not read the mesh shader output it writes.
+      if (isMSOutArg)
+        continue;
 
       // Manually load the argument here
       auto *rhsVal = loadIfGLValue(arg, args.back());
@@ -3721,6 +3834,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
 
   assert(vars.size() == isTempVar.size());
   assert(vars.size() == args.size());
+  assert(vars.size() == msOutCopyBacks.size());
+  assert(vars.size() == msOutArgDiagnosed.size());
 
   // Push the callee into the work queue if it is not there.
   addFunctionToWorkQueue(spvContext.getCurrentShaderModelKind(), callee,
@@ -3753,8 +3868,8 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
       const uint32_t argIndex = i + isOperatorOverloading;
 
       const auto *arg = callExpr->getArg(argIndex);
-      SpirvInstruction *value =
-          spvBuilder.createLoad(paramType, vars[index], arg->getLocStart());
+      SpirvInstruction *value = spvBuilder.createLoad(
+          paramType.getNonReferenceType(), vars[index], arg->getLocStart());
 
       // Now we want to assign 'value' to arg. But first, in rare cases when
       // using 'out' or 'inout' where the parameter and argument have a type
@@ -3775,7 +3890,30 @@ SpirvInstruction *SpirvEmitter::processCall(const CallExpr *callExpr) {
         }
       }
 
-      processAssignment(arg, value, false, args[index]);
+      if (msOutCopyBacks[index]) {
+        const auto &copyBack = *msOutCopyBacks[index];
+        const auto &accessor = copyBack.accessor;
+        const auto loc = arg->getLocStart();
+        if (accessor.Count == 0) {
+          assignToMSOutDest(copyBack.dest, value, nullptr, loc);
+        } else {
+          for (uint32_t component = 0; component < accessor.Count;
+               ++component) {
+            uint32_t position;
+            accessor.GetPosition(component, &position);
+            auto *element = value;
+            if (accessor.Count > 1)
+              element = spvBuilder.createCompositeExtract(
+                  hlsl::GetHLSLVecElementType(arg->getType()), value,
+                  {component}, loc);
+            auto *vecComponent = spvBuilder.getConstantInt(
+                astContext.UnsignedIntTy, llvm::APInt(32, position));
+            assignToMSOutDest(copyBack.dest, element, vecComponent, loc);
+          }
+        }
+      } else if (!msOutArgDiagnosed[index]) {
+        processAssignment(arg, value, false, args[index]);
+      }
     }
   }
 
@@ -4254,6 +4392,9 @@ SpirvEmitter::processFlatConversion(const QualType type,
 SpirvInstruction *
 SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
   const auto opcode = expr->getOpcode();
+  const auto *rhs = expr->getRHS();
+  const auto *lhs = expr->getLHS();
+  ElementReuseScope reuseElements(*this, lhs);
 
   // Try to optimize floatMxN *= float and floatN *= float case
   if (opcode == BO_MulAssign) {
@@ -4262,9 +4403,6 @@ SpirvEmitter::doCompoundAssignOperator(const CompoundAssignOperator *expr) {
     if (auto *result = tryToGenFloatVectorScale(expr))
       return result;
   }
-
-  const auto *rhs = expr->getRHS();
-  const auto *lhs = expr->getLHS();
 
   SpirvInstruction *lhsPtr = nullptr;
   auto *result = processBinaryOp(
@@ -4915,24 +5053,33 @@ SpirvInstruction *SpirvEmitter::processTextureGatherRGBACmpRGBA(
     // The offset arg is not optional.
     handleOffsetInMethodCall(expr, offsetStartIndex, &constOffset, &varOffset);
   } else if (numOffsetArgs == 4) {
-    auto *offset0 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex), isSpecConstantMode);
-    auto *offset1 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 1), isSpecConstantMode);
-    auto *offset2 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 2), isSpecConstantMode);
-    auto *offset3 = constEvaluator.tryToEvaluateAsConst(
-        expr->getArg(offsetStartIndex + 3), isSpecConstantMode);
+    // ConstOffsets are relative to the texel of element w, so add each
+    // element's position in the 2x2 footprint to its HLSL offset.
+    const uint64_t elementOffsets[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    SpirvConstant *offsets[4] = {};
+    for (uint32_t i = 0; i < 4; ++i) {
+      const Expr *offsetExpr = expr->getArg(offsetStartIndex + i);
+      Expr::EvalResult evalResult;
+      if (!offsetExpr->EvaluateAsRValue(evalResult, astContext) ||
+          evalResult.HasSideEffects)
+        break;
+      for (uint32_t j = 0; j < 2; ++j) {
+        llvm::APInt &component = evalResult.Val.getVectorElt(j).getInt();
+        component += llvm::APInt(component.getBitWidth(), elementOffsets[i][j]);
+      }
+      offsets[i] = constEvaluator.translateAPValue(
+          evalResult.Val, offsetExpr->getType(), isSpecConstantMode);
+    }
 
     // If any of the offsets is not constant, we then need to emulate the call
     // using 4 OpImageGather instructions. Otherwise, we can leverage the
     // ConstOffsets image operand.
-    if (offset0 && offset1 && offset2 && offset3) {
+    if (offsets[0] && offsets[1] && offsets[2] && offsets[3]) {
       const QualType v2i32 = astContext.getExtVectorType(astContext.IntTy, 2);
       const auto offsetType = astContext.getConstantArrayType(
           v2i32, llvm::APInt(32, 4), clang::ArrayType::Normal, 0);
       constOffsets = spvBuilder.getConstantComposite(
-          offsetType, {offset0, offset1, offset2, offset3});
+          offsetType, {offsets[0], offsets[1], offsets[2], offsets[3]});
     } else {
       needsEmulation = true;
     }
@@ -5041,13 +5188,14 @@ SpirvEmitter::processTextureGatherCmp(const CXXMemberCallExpr *expr) {
 SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     const Expr *object, SpirvInstruction *location,
     SpirvInstruction *constOffset, SpirvInstruction *lod,
-    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range) {
+    SpirvInstruction *residencyCode, SourceLocation loc, SourceRange range,
+    SpirvInstruction *objectInfo) {
   // Loading for Buffer and RWBuffer translates to an OpImageFetch.
   // The result type of an OpImageFetch must be a vec4 of float or int.
   const auto type = object->getType();
   assert(isBuffer(type) || isRWBuffer(type) || isTexture(type) ||
-         isRWTexture(type) || isSubpassInput(type) || isSubpassInputMS(type) ||
-         isSampledTexture(type));
+         isRWTexture(type) || hlsl::IsHLSLSubpassInputType(type) ||
+         hlsl::IsHLSLSubpassInputMSType(type) || isSampledTexture(type));
 
   const bool doFetch =
       isBuffer(type) || isTexture(type) || isSampledTexture(type);
@@ -5057,11 +5205,13 @@ SpirvInstruction *SpirvEmitter::processBufferTextureLoad(
     beginInvocationInterlock(loc, range);
   }
 
-  auto *objectInfo = loadIfGLValue(object, range);
+  objectInfo = objectInfo ? loadIfGLValue(object, objectInfo, range)
+                          : loadIfGLValue(object, range);
 
   // For Texture2DMS and Texture2DMSArray, Sample must be used rather than Lod.
   SpirvInstruction *sampleNumber = nullptr;
-  if (isSampledTextureMS(type) || isTextureMS(type) || isSubpassInputMS(type)) {
+  if (isSampledTextureMS(type) || isTextureMS(type) ||
+      hlsl::IsHLSLSubpassInputMSType(type)) {
     sampleNumber = lod;
     lod = nullptr;
   }
@@ -5657,8 +5807,9 @@ SpirvInstruction *SpirvEmitter::emitDescriptorHeapBufferAccess(
 
   const BufferEXTType *bufferDescriptorType =
       spvContext.getBufferEXTType(bufferSC);
-  const SpirvType *arrayType =
-      getDescriptorHeapRuntimeArrayType(bufferDescriptorType);
+  // Buffer descriptors are always on the resource heap.
+  const SpirvType *arrayType = getDescriptorHeapRuntimeArrayType(
+      bufferDescriptorType, /*onSamplerHeap=*/false);
   SpirvUntypedAccessChainKHR *untypedAccessChainPtr =
       spvBuilder.createUntypedAccessChainKHR(untypedUniformConstantType,
                                              arrayType, heapVar, index,
@@ -7282,33 +7433,11 @@ SpirvEmitter::processGetDimensions(const CXXMemberCallExpr *expr) {
 SpirvInstruction *
 SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
                                     SourceRange rangeOverride) {
-  { // Handle Buffer/RWBuffer/Texture/RWTexture indexing
-    const Expr *baseExpr = nullptr;
-    const Expr *indexExpr = nullptr;
-    const Expr *lodExpr = nullptr;
-
-    // For Textures, regular indexing (operator[]) uses slice 0.
-    if (isBufferTextureIndexing(expr, &baseExpr, &indexExpr)) {
-      auto *lod = (isTexture(baseExpr->getType()) ||
-                   isSampledTexture(baseExpr->getType()) ||
-                   isTextureMS(baseExpr->getType()))
-                      ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                  llvm::APInt(32, 0))
-                      : nullptr;
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-    // .mips[][] or .sample[][] must use the correct slice.
-    if (isTextureMipsSampleIndexing(expr, &baseExpr, &indexExpr, &lodExpr)) {
-      auto *lod = doExpr(lodExpr);
-      return processBufferTextureLoad(baseExpr, doExpr(indexExpr),
-                                      /*constOffset*/ nullptr, lod,
-                                      /*residencyCode*/ nullptr,
-                                      expr->getExprLoc());
-    }
-  }
+  // Handle Buffer/RWBuffer/Texture/RWTexture indexing, including .mips[][] and
+  // .sample[][].
+  if (auto element = evaluateBufferTextureElement(expr, rangeOverride))
+    return readBufferTextureElement(*element, expr->getExprLoc(),
+                                    rangeOverride);
 
   SourceRange range =
       (rangeOverride != SourceRange()) ? rangeOverride : expr->getSourceRange();
@@ -7357,13 +7486,18 @@ SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
         // The stride was decided without an acceleration structure term (not a
         // ray-tracing stage, no ray extension listed). Reject the load: the
         // heap would be indexed with a stride that may be too narrow.
+        // Exception: with -fvk-resource-heap-stride the stride is a literal
+        // chosen by the user, so there is no computed stride to widen.
         if (isRaytracingAccelerationStructure(resourceType) &&
-            !spvBuilder.resourceHeapStrideIncludesAccelStruct()) {
+            !spvBuilder.resourceHeapStrideIncludesAccelStruct() &&
+            !spirvOptions.resourceHeapStride.has_value()) {
           emitError("acceleration structure loaded from ResourceDescriptorHeap "
                     "requires the resource heap stride to account for "
                     "acceleration structure descriptors; compile with "
-                    "-fspv-extension=SPV_KHR_ray_tracing or "
-                    "-fspv-extension=SPV_KHR_ray_query",
+                    "-fspv-extension=SPV_KHR_ray_tracing, "
+                    "-fspv-extension=SPV_NV_ray_tracing, "
+                    "-fspv-extension=SPV_KHR_ray_query, or "
+                    "-fvk-resource-heap-stride",
                     expr->getExprLoc());
           return nullptr;
         }
@@ -7381,8 +7515,9 @@ SpirvEmitter::doCXXOperatorCallExpr(const CXXOperatorCallExpr *expr,
         const SpirvType *handleType =
             lowerTypeVisitor.lowerType(resourceType, SpirvLayoutRule::Void,
                                        llvm::None, baseExpr->getExprLoc());
-        const SpirvType *arrayType =
-            getDescriptorHeapRuntimeArrayType(handleType);
+        // The stride belongs to the heap being indexed.
+        const SpirvType *arrayType = getDescriptorHeapRuntimeArrayType(
+            handleType, isSamplerDescriptorHeap(decl));
         SpirvUntypedAccessChainKHR *untypedAccessChainPtr =
             spvBuilder.createUntypedAccessChainKHR(untypedUniformConstantType,
                                                    arrayType, var, index,
@@ -7719,6 +7854,8 @@ SpirvInstruction *SpirvEmitter::doUnaryOperator(const UnaryOperator *expr) {
   const auto opcode = expr->getOpcode();
   const auto *subExpr = expr->getSubExpr();
   const auto subType = subExpr->getType();
+  ElementReuseScope reuseElements(
+      *this, expr->isIncrementDecrementOp() ? subExpr : nullptr);
   auto *subValue = doExpr(subExpr);
   SourceRange range = expr->getSourceRange();
 
@@ -7965,15 +8102,26 @@ SpirvInstruction *
 SpirvEmitter::processAssignment(const Expr *lhs, SpirvInstruction *rhs,
                                 const bool isCompoundAssignment,
                                 SpirvInstruction *lhsPtr, SourceRange range) {
+  if (!rhs)
+    return nullptr;
+
   lhs = lhs->IgnoreParenNoopCasts(astContext);
+
+  bool isMSOutMatrixElement = false;
+  if (spvContext.isMS() && isMSOutputAccess(lhs, &isMSOutMatrixElement) &&
+      isMSOutMatrixElement) {
+    emitError("matrix element writes to mesh shader outputs are not supported",
+              lhs->getExprLoc());
+    return rhs;
+  }
 
   // Assigning to vector swizzling should be handled differently.
   if (SpirvInstruction *result = tryToAssignToVectorElements(lhs, rhs, range))
     return result;
 
   // Assigning to matrix swizzling should be handled differently.
-  if (SpirvInstruction *result = tryToAssignToMatrixElements(lhs, rhs, range))
-    return result;
+  if (isa<ExtMatrixElementExpr>(lhs))
+    return tryToAssignToMatrixElements(lhs, rhs, range);
 
   // Assigning to a RWBuffer/RWTexture should be handled differently.
   if (SpirvInstruction *result =
@@ -9294,27 +9442,25 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
 
   // Assigning to one component
   if (accessorSize == 1) {
-    if (isBufferTextureIndexing(dyn_cast_or_null<CXXOperatorCallExpr>(base))) {
-      // Assigning to one component of a RWBuffer/RWTexture element
-      // We need to use OpImageWrite here.
-      // Compose the new vector value first
-      auto *oldVec = doExpr(base, range);
-      auto *newVec = spvBuilder.createCompositeInsert(
-          baseType, oldVec, {accessor.Swz0}, rhs, lhs->getLocStart(), range);
-      auto *result = tryToAssignToRWBufferRWTexture(base, newVec, range);
-      assert(result); // Definitely RWBuffer/RWTexture assignment
-      (void)result;
+    // Assigning to one component of a RWBuffer/RWTexture element writes the
+    // whole element with that component replaced.
+    const auto insertComponent = [&](SpirvInstruction *oldVec) {
+      return spvBuilder.createCompositeInsert(baseType, oldVec, {accessor.Swz0},
+                                              rhs, lhs->getLocStart(), range);
+    };
+    if (tryToUpdateRWBufferRWTextureElement(base, insertComponent, range))
       return rhs; // TODO: incorrect for compound assignments
-    } else {
-      // Assigning to one component of mesh out attribute/indices vector object.
-      SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
-          astContext.UnsignedIntTy, llvm::APInt(32, accessor.Swz0));
-      if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
-        return rhs;
-      // Assigning to one normal vector component. Nothing special, just fall
-      // back to the normal CodeGen path.
-      return nullptr;
-    }
+
+    // Assigning to one component of mesh out attribute/indices vector object.
+    SpirvInstruction *vecComponent =
+        baseSize == 1
+            ? nullptr
+            : spvBuilder.getConstantInt(astContext.UnsignedIntTy,
+                                        llvm::APInt(32, accessor.Swz0));
+    if (tryToAssignToMSOutAttrsOrIndices(base, rhs, vecComponent))
+      return rhs;
+    // Nothing special needs to be done for normal vector components.
+    return nullptr;
   }
 
   if (isSelectOrigin) {
@@ -9332,23 +9478,19 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
     return processAssignment(base, rhs, false, nullptr, range);
   }
 
-  if (tryToAssignToMSOutAttrsOrIndices(base, rhs, /*vecComponent=*/nullptr,
-                                       /*noWriteBack=*/true)) {
+  MSOutDest dest;
+  if (collectMSOutDest(base, &dest) && !dest.indices.empty()) {
     // Assigning to 'n' components of mesh out attribute/indices vector object.
-    const QualType elemType =
-        hlsl::GetHLSLVecElementType(rhs->getAstResultType());
-    uint32_t i = 0;
-    for (; i < accessor.Count; ++i) {
+    const QualType elemType = hlsl::GetHLSLVecElementType(lhs->getType());
+    for (uint32_t i = 0; i < accessor.Count; ++i) {
       auto *rhsElem = spvBuilder.createCompositeExtract(elemType, rhs, {i},
                                                         lhs->getLocStart());
       uint32_t position;
       accessor.GetPosition(i, &position);
       SpirvInstruction *vecComponent = spvBuilder.getConstantInt(
           astContext.UnsignedIntTy, llvm::APInt(32, position));
-      if (!tryToAssignToMSOutAttrsOrIndices(base, rhsElem, vecComponent))
-        break;
+      assignToMSOutDest(dest, rhsElem, vecComponent, lhs->getLocStart());
     }
-    assert(i == accessor.Count);
     return rhs;
   }
 
@@ -9368,13 +9510,17 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
     selectors[position] = baseSize + i;
   }
 
+  const auto shuffleIn = [&](SpirvInstruction *oldVec) {
+    return spvBuilder.createVectorShuffle(baseType, oldVec, rhs, selectors,
+                                          lhs->getLocStart(), range);
+  };
+  if (tryToUpdateRWBufferRWTextureElement(base, shuffleIn, range))
+    return rhs;
+
   auto *vec1 = doExpr(base, range);
   auto *vec1Val = vec1->isRValue() ? vec1 : loadIfGLValue(base, vec1, range);
-  auto *shuffle = spvBuilder.createVectorShuffle(
-      baseType, vec1Val, rhs, selectors, lhs->getLocStart(), range);
-
-  if (!tryToAssignToRWBufferRWTexture(base, shuffle))
-    storeValue(vec1, shuffle, base->getType(), lhs->getLocStart(), range);
+  storeValue(vec1, shuffleIn(vec1Val), base->getType(), lhs->getLocStart(),
+             range);
 
   // TODO: OK, this return value is incorrect for compound assignments, for
   // which cases we should return lvalues. Should at least emit errors if
@@ -9382,45 +9528,106 @@ SpirvInstruction *SpirvEmitter::tryToAssignToVectorElements(
   return rhs;
 }
 
+llvm::Optional<SpirvEmitter::BufferTextureElement>
+SpirvEmitter::evaluateBufferTextureElement(const Expr *expr,
+                                           SourceRange range) {
+  const auto *accessExpr = dyn_cast_or_null<CXXOperatorCallExpr>(expr);
+  auto reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end() && reused->second)
+    return reused->second;
+
+  const Expr *object = nullptr;
+  const Expr *locationExpr = nullptr;
+  const Expr *lodExpr = nullptr;
+  if (!isTextureMipsSampleIndexing(accessExpr, &object, &locationExpr,
+                                   &lodExpr) &&
+      !isBufferTextureIndexing(accessExpr, &object, &locationExpr))
+    return llvm::None;
+
+  // Plain indexing of a texture reads mip level 0 or sample 0.
+  const QualType type = object->getType();
+  SpirvInstruction *lod = nullptr;
+  if (lodExpr)
+    lod = doExpr(lodExpr, range);
+  // isTexture() is false for RWTexture2DMS, which is a UAV. Multisampled
+  // image accesses need a sample index, so check isTextureMS() too.
+  else if (isTexture(type) || isSampledTexture(type) || isTextureMS(type))
+    lod =
+        spvBuilder.getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, 0));
+  SpirvInstruction *location = doExpr(locationExpr, range);
+  const BufferTextureElement element{
+      object, doExpr(object->IgnoreParenLValueCasts(), range), location, lod};
+  // The evaluation above can add other targets and invalidate the iterator.
+  reused = reusedElements.find(accessExpr);
+  if (reused != reusedElements.end())
+    reused->second = element;
+  return element;
+}
+
+const CXXOperatorCallExpr *
+SpirvEmitter::getWrittenElementAccess(const Expr *expr) {
+  expr = expr->IgnoreParenNoopCasts(astContext);
+  while (const auto *vecElemExpr = dyn_cast<HLSLVectorElementExpr>(expr)) {
+    hlsl::VectorMemberAccessPositions accessor;
+    condenseVectorElementExpr(vecElemExpr, &expr, &accessor);
+    // For a scalar element, like RWBuffer<float> buf, buf[i].x swizzles a
+    // one-element vector made from buf[i], and each further .x adds another
+    // conversion. Look through all of them, and any parentheses, to reach
+    // buf[i].
+    if (const auto *splat = dyn_cast<CastExpr>(expr))
+      if (splat->getCastKind() == CastKind::CK_HLSLVectorSplat)
+        expr = splat->getSubExpr()->IgnoreParenNoopCasts(astContext);
+  }
+  return dyn_cast<CXXOperatorCallExpr>(expr);
+}
+
+void SpirvEmitter::writeRWBufferRWTextureElement(
+    const BufferTextureElement &element, SpirvInstruction *value,
+    SourceLocation loc, SourceRange range) {
+  const QualType imageType = element.object->getType();
+  const bool rasterizerOrder = isRasterizerOrderedView(imageType);
+  if (rasterizerOrder)
+    beginInvocationInterlock(element.object->getExprLoc(), range);
+
+  auto *image = loadIfGLValue(element.object, element.objectInfo, range);
+  spvBuilder.createImageWrite(imageType, image, element.location, value,
+                              element.lod, loc, range);
+
+  if (rasterizerOrder)
+    spvBuilder.createEndInvocationInterlockEXT(element.object->getExprLoc(),
+                                               range);
+}
+
+bool SpirvEmitter::tryToUpdateRWBufferRWTextureElement(
+    const Expr *expr,
+    llvm::function_ref<SpirvInstruction *(SpirvInstruction *)> update,
+    SourceRange range) {
+  auto element = evaluateBufferTextureElement(expr, range);
+  if (!element)
+    return false;
+
+  const auto loc = expr->getExprLoc();
+  auto *oldValue = readBufferTextureElement(*element, loc, /*range*/ {});
+  writeRWBufferRWTextureElement(*element, update(oldValue), loc, range);
+  return true;
+}
+
+SpirvInstruction *
+SpirvEmitter::readBufferTextureElement(const BufferTextureElement &element,
+                                       SourceLocation loc, SourceRange range) {
+  return processBufferTextureLoad(element.object, element.location,
+                                  /*constOffset*/ nullptr, element.lod,
+                                  /*residencyCode*/ nullptr, loc, range,
+                                  element.objectInfo);
+}
+
 SpirvInstruction *SpirvEmitter::tryToAssignToRWBufferRWTexture(
     const Expr *lhs, SpirvInstruction *rhs, SourceRange range) {
-  const Expr *baseExpr = nullptr;
-  const Expr *indexExpr = nullptr;
-  const Expr *sampleExpr = nullptr;
-  const auto lhsExpr = dyn_cast<CXXOperatorCallExpr>(lhs);
-  if (isTextureMipsSampleIndexing(lhsExpr, &baseExpr, &indexExpr,
-                                  &sampleExpr) ||
-      isBufferTextureIndexing(lhsExpr, &baseExpr, &indexExpr)) {
-    auto *loc = doExpr(indexExpr, range);
-    const QualType imageType = baseExpr->getType();
-    auto *baseInfo = doExpr(baseExpr, range);
-    auto *sample =
-        sampleExpr ? doExpr(sampleExpr, range)
-                   : (isTextureMS(imageType)
-                          ? spvBuilder.getConstantInt(astContext.UnsignedIntTy,
-                                                      llvm::APInt(32, 0))
-                          : nullptr);
-
-    const bool rasterizerOrder = isRasterizerOrderedView(imageType);
-    if (rasterizerOrder) {
-      beginInvocationInterlock(baseExpr->getExprLoc(), range);
-    }
-
-    SpirvInstruction *image = baseInfo;
-    // If the base is an L-value (OpVariable, OpAccessChain to OpVariable), we
-    // need a load.
-    if (baseInfo->isLValue())
-      image = spvBuilder.createLoad(imageType, baseInfo, baseExpr->getExprLoc(),
-                                    range);
-    spvBuilder.createImageWrite(imageType, image, loc, rhs, sample,
-                                lhs->getExprLoc(), range);
-
-    if (rasterizerOrder) {
-      spvBuilder.createEndInvocationInterlockEXT(baseExpr->getExprLoc(), range);
-    }
-    return rhs;
-  }
-  return nullptr;
+  auto element = evaluateBufferTextureElement(lhs, range);
+  if (!element)
+    return nullptr;
+  writeRWBufferRWTextureElement(*element, rhs, lhs->getExprLoc(), range);
+  return rhs;
 }
 
 SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
@@ -9487,65 +9694,54 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMatrixElements(
   return rhs;
 }
 
-SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
-    const Expr *lhs, SpirvInstruction *rhs, SpirvInstruction *vecComponent,
-    bool noWriteBack) {
-  // Early exit for non-mesh shaders.
-  if (!spvContext.isMS())
-    return nullptr;
+bool SpirvEmitter::collectMSOutDest(const Expr *lhs, MSOutDest *dest) {
+  if (!spvContext.isMS() || !isMSOutputAccess(lhs))
+    return false;
 
-  llvm::SmallVector<SpirvInstruction *, 4> indices;
   bool isMSOutAttribute = false;
-  bool isMSOutAttributeBlock = false;
-  bool isMSOutIndices = false;
 
-  const Expr *base = collectArrayStructIndices(lhs, /*rawIndex*/ false,
-                                               /*rawIndices*/ nullptr, &indices,
-                                               &isMSOutAttribute);
-  // Expecting at least one array index - early exit.
-  if (!base || indices.empty())
-    return nullptr;
+  const Expr *base = collectArrayStructIndices(
+      lhs->IgnoreParenLValueCasts(), /*rawIndex=*/false,
+      /*rawIndices=*/nullptr, &dest->indices, &isMSOutAttribute);
+  if (!base)
+    return false;
 
-  const DeclaratorDecl *varDecl = nullptr;
   if (isMSOutAttribute) {
     const MemberExpr *memberExpr = dyn_cast<MemberExpr>(base);
     assert(memberExpr);
-    varDecl = cast<DeclaratorDecl>(memberExpr->getMemberDecl());
+    dest->decl = cast<DeclaratorDecl>(memberExpr->getMemberDecl());
+    dest->kind = MSOutDest::Kind::Attribute;
   } else {
     if (const auto *arg = dyn_cast<DeclRefExpr>(base)) {
-      if ((varDecl = dyn_cast<DeclaratorDecl>(arg->getDecl()))) {
-        if (varDecl->hasAttr<HLSLIndicesAttr>()) {
-          isMSOutIndices = true;
-        } else if (varDecl->hasAttr<HLSLVerticesAttr>() ||
-                   varDecl->hasAttr<HLSLPrimitivesAttr>()) {
-          isMSOutAttributeBlock = true;
+      if ((dest->decl = dyn_cast<DeclaratorDecl>(arg->getDecl()))) {
+        if (dest->decl->hasAttr<HLSLIndicesAttr>()) {
+          dest->kind = MSOutDest::Kind::Indices;
+        } else if (dest->decl->hasAttr<HLSLVerticesAttr>() ||
+                   dest->decl->hasAttr<HLSLPrimitivesAttr>()) {
+          dest->kind = MSOutDest::Kind::AttributeBlock;
         }
       }
     }
   }
 
-  // Return if no out attribute or indices object found.
-  if (!(isMSOutAttribute || isMSOutAttributeBlock || isMSOutIndices)) {
-    return nullptr;
-  }
+  return dest->kind != MSOutDest::Kind::None;
+}
 
-  // For noWriteBack, return without generating write instructions.
-  if (noWriteBack) {
-    return rhs;
-  }
-
-  // Add vecComponent to indices.
-  if (vecComponent) {
+void SpirvEmitter::assignToMSOutDest(const MSOutDest &dest,
+                                     SpirvInstruction *rhs,
+                                     SpirvInstruction *vecComponent,
+                                     SourceLocation loc) {
+  auto indices = dest.indices;
+  if (vecComponent)
     indices.push_back(vecComponent);
-  }
 
-  if (isMSOutAttribute) {
-    assignToMSOutAttribute(varDecl, rhs, indices);
-  } else if (isMSOutIndices) {
-    assignToMSOutIndices(varDecl, rhs, indices);
+  if (dest.kind == MSOutDest::Kind::Attribute) {
+    assignToMSOutAttribute(dest.decl, rhs, indices, loc);
+  } else if (dest.kind == MSOutDest::Kind::Indices) {
+    assignToMSOutIndices(dest.decl, rhs, indices, loc);
   } else {
-    assert(isMSOutAttributeBlock);
-    QualType type = varDecl->getType();
+    assert(dest.kind == MSOutDest::Kind::AttributeBlock);
+    QualType type = dest.decl->getType();
     assert(isa<ConstantArrayType>(type));
     type = astContext.getAsConstantArrayType(type)->getElementType();
     assert(type->isStructureType());
@@ -9556,10 +9752,19 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
       const auto fieldType = field->getType();
       SpirvInstruction *subValue = spvBuilder.createCompositeExtract(
           fieldType, rhs, {getNumBaseClasses(type) + field->getFieldIndex()},
-          lhs->getLocStart());
-      assignToMSOutAttribute(field, subValue, indices);
+          loc);
+      assignToMSOutAttribute(field, subValue, indices, loc);
     }
   }
+}
+
+SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
+    const Expr *lhs, SpirvInstruction *rhs, SpirvInstruction *vecComponent) {
+  MSOutDest dest;
+  if (!collectMSOutDest(lhs, &dest) || dest.indices.empty())
+    return nullptr;
+
+  assignToMSOutDest(dest, rhs, vecComponent, lhs->getLocStart());
 
   // TODO: OK, this return value is incorrect for compound assignments, for
   // which cases we should return lvalues. Should at least emit errors if
@@ -9569,7 +9774,8 @@ SpirvInstruction *SpirvEmitter::tryToAssignToMSOutAttrsOrIndices(
 
 void SpirvEmitter::assignToMSOutAttribute(
     const DeclaratorDecl *decl, SpirvInstruction *value,
-    const llvm::SmallVector<SpirvInstruction *, 4> &indices) {
+    const llvm::SmallVector<SpirvInstruction *, 4> &indices,
+    SourceLocation loc) {
   assert(spvContext.isMS() && !indices.empty());
 
   // Extract attribute index and vecComponent (if any).
@@ -9581,7 +9787,6 @@ void SpirvEmitter::assignToMSOutAttribute(
 
   auto semanticInfo = declIdMapper.getStageVarSemantic(decl);
   assert(semanticInfo.isValid());
-  const auto loc = decl->getLocation();
   // Special handle writes to clip/cull distance attributes.
   if (declIdMapper.glPerVertex.tryToAccess(
           hlsl::DXIL::SigPointKind::MSOut, semanticInfo.semantic->GetKind(),
@@ -9593,23 +9798,41 @@ void SpirvEmitter::assignToMSOutAttribute(
   // All other attribute writes are handled below.
   auto *varInstr = declIdMapper.getStageVarInstruction(decl);
   QualType valueType = value->getAstResultType();
-  if (valueType->isBooleanType() &&
+  if (isBoolOrVecOfBoolType(valueType) &&
       semanticInfo.getKind() != hlsl::Semantic::Kind::CullPrimitive) {
     // Externally visible variables are changed to uint, so we need to cast the
     // value to uint.
-    value = castToInt(value, valueType, astContext.UnsignedIntTy, loc);
-    valueType = astContext.UnsignedIntTy;
+    uint32_t size = 1;
+    isVectorType(valueType, nullptr, &size);
+    auto storageType =
+        size == 1 ? astContext.UnsignedIntTy
+                  : astContext.getExtVectorType(astContext.UnsignedIntTy, size);
+    value = castToInt(value, valueType, storageType, loc);
+    valueType = storageType;
   }
   varInstr = spvBuilder.createAccessChain(valueType, varInstr, indices, loc);
-  if (semanticInfo.semantic->GetKind() == hlsl::Semantic::Kind::Position)
-    value = invertYIfRequested(value, semanticInfo.loc);
+  if (semanticInfo.semantic->GetKind() == hlsl::Semantic::Kind::Position) {
+    if (spirvOptions.invertY && vecComponent) {
+      auto *isY = spvBuilder.createBinaryOp(
+          spv::Op::OpIEqual, astContext.BoolTy, vecComponent,
+          spvBuilder.getConstantInt(astContext.UnsignedIntTy,
+                                    llvm::APInt(32, 1)),
+          loc);
+      auto *negated =
+          spvBuilder.createUnaryOp(spv::Op::OpFNegate, valueType, value, loc);
+      value = spvBuilder.createSelect(valueType, isY, negated, value, loc);
+    } else {
+      value = invertYIfRequested(value, semanticInfo.loc);
+    }
+  }
 
   spvBuilder.createStore(varInstr, value, loc);
 }
 
 void SpirvEmitter::assignToMSOutIndices(
     const DeclaratorDecl *decl, SpirvInstruction *value,
-    const llvm::SmallVector<SpirvInstruction *, 4> &indices) {
+    const llvm::SmallVector<SpirvInstruction *, 4> &indices,
+    SourceLocation loc) {
   assert(spvContext.isMS() && !indices.empty());
 
   bool extMesh = featureManager.isExtensionEnabled(Extension::EXT_mesh_shader);
@@ -9637,7 +9860,6 @@ void SpirvEmitter::assignToMSOutIndices(
     }
   }
 
-  const auto loc = decl->getLocation();
   if (numVertices == 1) {
     // for "point" output topology.
     assert(numValues == 1);
@@ -9829,14 +10051,24 @@ void SpirvEmitter::createSpecConstant(const VarDecl *varDecl) {
 }
 
 const SpirvType *
-SpirvEmitter::getDescriptorHeapRuntimeArrayType(const SpirvType *elemType) {
+SpirvEmitter::getDescriptorHeapRuntimeArrayType(const SpirvType *elemType,
+                                                bool onSamplerHeap) {
+  // -fvk-{resource,sampler}-heap-stride replaces the computed stride: the array
+  // carries a literal ArrayStride and no ArrayStrideIdEXT.
+  const std::optional<uint32_t> &cliStride =
+      onSamplerHeap ? spirvOptions.samplerHeapStride
+                    : spirvOptions.resourceHeapStride;
+  if (cliStride.has_value())
+    return spvContext.getRuntimeArrayType(elemType, *cliStride);
+
   // Descriptor sizes are defined by the client API, so the stride is an
   // ArrayStrideIdEXT operand rather than a literal. The sampler heap holds one
   // descriptor type. The resource heap is a flat array in which any resource
   // descriptor may sit at any slot, so all its runtime arrays share one stride
   // (see SpirvBuilder::getResourceHeapArrayStride) instead of the stride of the
-  // accessed type.
-  SpirvInstruction *strideId = isa<SamplerType>(elemType)
+  // accessed type. As with the literal override above, the stride follows the
+  // heap that is accessed, not the element type.
+  SpirvInstruction *strideId = onSamplerHeap
                                    ? spvBuilder.getSamplerHeapArrayStride()
                                    : spvBuilder.getResourceHeapArrayStride();
   return spvContext.getRuntimeArrayType(elemType, llvm::None, strideId);
@@ -9908,6 +10140,8 @@ const Expr *SpirvEmitter::collectArrayStructIndices(
     llvm::SmallVectorImpl<SpirvInstruction *> *indices, bool *isMSOutAttribute,
     bool *isNointerp) {
   assert((rawIndex && rawIndices) || (!rawIndex && indices));
+
+  expr = expr->IgnoreParens();
 
   if (const auto *indexing = dyn_cast<MemberExpr>(expr)) {
     // First check whether this is referring to a static member. If it is, we
@@ -12422,32 +12656,33 @@ SpirvInstruction *SpirvEmitter::processIntrinsicLit(const CallExpr *callExpr) {
   // (ambient, diffuse, specular, 1) where:
   // ambient  = 1.
   // diffuse  = (n_dot_l < 0) ? 0 : n_dot_l
-  // specular = (n_dot_l < 0 || n_dot_h < 0) ? 0 : ((n_dot_h) * m)
+  // specular = (n_dot_l < 0 || n_dot_h < 0) ? 0 : pow(n_dot_h, m)
   auto *nDotL = doExpr(callExpr->getArg(0));
   auto *nDotH = doExpr(callExpr->getArg(1));
   auto *m = doExpr(callExpr->getArg(2));
   const auto loc = callExpr->getExprLoc();
   const auto range = callExpr->getSourceRange();
-  const QualType floatType = astContext.FloatTy;
-  const QualType boolType = astContext.BoolTy;
-  SpirvInstruction *floatZero =
-      spvBuilder.getConstantFloat(astContext.FloatTy, llvm::APFloat(0.0f));
-  SpirvInstruction *floatOne =
-      spvBuilder.getConstantFloat(astContext.FloatTy, llvm::APFloat(1.0f));
   const QualType retType = callExpr->getType();
+  QualType elemType = {};
+  if (!isVectorType(retType, &elemType) || !elemType->isFloatingType()) {
+    emitError("invalid argument type passed to lit intrinsic function", loc);
+    return nullptr;
+  }
+  const QualType boolType = astContext.BoolTy;
+  SpirvInstruction *zero = getValueZero(elemType);
+  SpirvInstruction *one = getValueOne(elemType);
   auto *diffuse = spvBuilder.createGLSLExtInst(
-      floatType, GLSLstd450::GLSLstd450FMax, {floatZero, nDotL}, loc, range);
-  auto *min = spvBuilder.createGLSLExtInst(
-      floatType, GLSLstd450::GLSLstd450FMin, {nDotL, nDotH}, loc, range);
+      elemType, GLSLstd450::GLSLstd450FMax, {zero, nDotL}, loc, range);
+  auto *min = spvBuilder.createGLSLExtInst(elemType, GLSLstd450::GLSLstd450FMin,
+                                           {nDotL, nDotH}, loc, range);
   auto *isNeg = spvBuilder.createBinaryOp(spv::Op::OpFOrdLessThan, boolType,
-                                          min, floatZero, loc, range);
-  auto *mul = spvBuilder.createBinaryOp(spv::Op::OpFMul, floatType, nDotH, m,
-                                        loc, range);
+                                          min, zero, loc, range);
+  auto *pow = spvBuilder.createGLSLExtInst(elemType, GLSLstd450::GLSLstd450Pow,
+                                           {nDotH, m}, loc, range);
   auto *specular =
-      spvBuilder.createSelect(floatType, isNeg, floatZero, mul, loc, range);
+      spvBuilder.createSelect(elemType, isNeg, zero, pow, loc, range);
   return spvBuilder.createCompositeConstruct(
-      retType, {floatOne, diffuse, specular, floatOne}, callExpr->getLocEnd(),
-      range);
+      retType, {one, diffuse, specular, one}, callExpr->getLocEnd(), range);
 }
 
 SpirvInstruction *
@@ -14132,8 +14367,9 @@ SpirvEmitter::processIntrinsicSignUnsignedInt(const CallExpr *callExpr) {
   if (isVectorType(firstArgType)) {
     return actOnEachVec(0, firstArgType, callExpr->getType(), doExpr(firstArg));
   }
-  return processEachVectorInMatrix(firstArg, doExpr(firstArg), actOnEachVec,
-                                   srcLoc, srcRange);
+  return processEachVectorInMatrix(firstArg, callExpr->getType(),
+                                   doExpr(firstArg), actOnEachVec, srcLoc,
+                                   srcRange);
 }
 
 SpirvInstruction *

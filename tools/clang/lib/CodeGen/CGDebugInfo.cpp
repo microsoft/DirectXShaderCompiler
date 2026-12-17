@@ -390,6 +390,14 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
     return DBuilder.createNullPtrType();
   case BuiltinType::Void:
     return nullptr;
+  // HLSL Change Begin - LinAlg matrices are opaque handles, not numeric
+  // scalars, so describe them as an opaque, memberless structure.
+  case BuiltinType::LinAlgMatrix:
+    return DBuilder.createStructType(
+        TheCU, BT->getName(CGM.getLangOpts()), nullptr, 0,
+        CGM.getContext().getTypeSize(BT), CGM.getContext().getTypeAlign(BT), 0,
+        nullptr, llvm::DINodeArray());
+    // HLSL Change End
 #if 0 // HLSL Change - no ObjC or OpenCL support
   case BuiltinType::ObjCClass:
     if (!ClassTy)
@@ -520,6 +528,9 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
   case BuiltinType::LitFloat:
     Encoding = llvm::dwarf::DW_ATE_float;
     break;
+  // HLSL Change - -Wswitch is disabled, so catch unhandled builtins here.
+  default:
+    llvm_unreachable("Unhandled builtin type in debug info");
   }
 
   switch (BT->getKind()) {
