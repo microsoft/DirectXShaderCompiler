@@ -96,6 +96,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Fixed incorrect wave and quad results when the optimizer split a single
+  operation across divergent branches
+  [#9221](https://github.com/microsoft/DirectXShaderCompiler/issues/9221).
 
 ### Upcoming Preview Release
 
