@@ -1,5 +1,5 @@
-// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s
-// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=rich %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s --implicit-check-not=DebugTypeMember
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=rich %s -spirv | FileCheck %s --implicit-check-not=DebugTypeMember
 
 // Members that point to a vk::SpirvType have no debug type and are left out of
 // the $Globals debug info.
@@ -11,7 +11,6 @@ struct S {
   int x;
 };
 
-// CHECK-NOT: OpString "p"
 // CHECK-DAG: [[x:%[0-9]+]] = OpString "x"
 // CHECK-DAG: [[s:%[0-9]+]] = OpString "s"
 // CHECK-DAG: [[end:%[0-9]+]] = OpString "end"

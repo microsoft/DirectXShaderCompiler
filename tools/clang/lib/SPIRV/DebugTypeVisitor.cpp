@@ -119,9 +119,14 @@ void DebugTypeVisitor::addDebugTypeForMemberVariables(
     // Advance to this member's declaration even if the member is skipped.
     const SourceLocation loc = location();
 
-    // Leave out members whose type has no debug type, such as vk::SpirvType.
-    if (!hasDebugType(field.type))
+    // Leave out members whose type has no debug type, such as vk::SpirvType,
+    // but keep their storage in the composite size.
+    if (!hasDebugType(field.type)) {
+      if (field.offset.hasValue() && field.sizeInBytes.hasValue())
+        compositeSizeInBits = std::max(
+            compositeSizeInBits, (*field.offset + *field.sizeInBytes) * 8);
       continue;
+    }
 
     // Lower this member's debug type.
     auto *memberDebugType = lowerToDebugType(field.type);
