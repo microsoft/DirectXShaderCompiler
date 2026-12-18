@@ -1,5 +1,7 @@
 // RUN: %dxc -T lib_6_3 -HV 202x -verify %s
 
+using namespace hlsl;
+
 // These expressions are currently unsupported in constant evaluation but could
 // be supported in the future.
 
