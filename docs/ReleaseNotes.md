@@ -96,6 +96,10 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Fixed flat conversions, splats, and aggregate initializer lists treating a
+  bitfield as its whole storage unit, which read wrong values and, on SPIR-V,
+  emitted an out-of-bounds member index
+  [#7074](https://github.com/microsoft/DirectXShaderCompiler/issues/7074).
 
 ### Upcoming Preview Release
 
