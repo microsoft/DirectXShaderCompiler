@@ -1,4 +1,12 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s --check-prefix=DBG --implicit-check-not=DebugTypeMember
+
+// Members with a vk::SpirvType have no debug type and are left out of the
+// $Globals debug info. Their storage is still included in the composite size.
+// DBG: [[end:%[0-9]+]] = OpString "end"
+// DBG: DebugTypeMember [[end]]
+// DBG: DebugTypeComposite {{.*}} %uint_2600{{ }}
+// DBG: DebugGlobalVariable {{.*}} %_Globals
 
 typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 1, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > type1;
 typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 32, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > type2;
@@ -27,6 +35,9 @@ type3 c_arr[3];
 
 // CHECK: OpMemberDecorate %type__Globals 6 Offset 320
 int end;
+
+// CHECK: OpMemberDecorate %type__Globals 7 Offset 324
+type1 tail;
 
 
 // CHECK: %spirvIntrinsicType = OpTypeInt 8 0
