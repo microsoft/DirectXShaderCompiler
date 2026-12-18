@@ -1734,7 +1734,9 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
                               /*isGlobalsCBuffer*/ true);
   }
 
-  if (!spirvOptions.debugInfoRich)
+  // OpenCL.DebugInfo.100 cannot describe $Globals, because its composite would
+  // need forward references to its members.
+  if (!spirvOptions.debugInfoVulkan)
     return;
 
   // Register the hybrid or pre-lowered struct type:

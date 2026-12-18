@@ -68,9 +68,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   with `-fvk-invert-y`.
 - SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
   integer storage.
-- Rich debug info now emits a `DebugGlobalVariable` for the `$Globals` block
-  and a `DebugTypeMember` for each uniform member, so debuggers can
-  distinguish member storage.
+- NonSemantic.Shader.DebugInfo.100 debug info (`-fspv-debug=vulkan`) now emits
+  a `DebugGlobalVariable` for the `$Globals` block and a `DebugTypeMember` for
+  each uniform member, so debuggers can distinguish member storage.
 
 #### Bug Fixes
 

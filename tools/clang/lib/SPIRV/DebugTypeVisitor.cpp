@@ -31,8 +31,8 @@ void addTemplateTypeAndItsParamsToModule(SpirvModule *module,
 }
 
 namespace {
-// Returns false for types that have no debug type, such as vk::SpirvType or
-// arrays of or pointers to it.
+// Returns false for types that have no debug type, such as vk::SpirvType,
+// forward pointers, or arrays of or pointers to them.
 bool hasDebugType(const SpirvType *type) {
   while (true) {
     if (const auto *arrType = dyn_cast<ArrayType>(type))
@@ -42,7 +42,7 @@ bool hasDebugType(const SpirvType *type) {
     else if (const auto *ptrType = dyn_cast<SpirvPointerType>(type))
       type = ptrType->getPointeeType();
     else
-      return !isa<SpirvIntrinsicType>(type);
+      return !isa<SpirvIntrinsicType>(type) && !isa<ForwardPointerType>(type);
   }
 }
 } // namespace

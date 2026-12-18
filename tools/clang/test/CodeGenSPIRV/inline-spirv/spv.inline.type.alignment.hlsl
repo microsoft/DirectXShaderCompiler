@@ -1,13 +1,11 @@
 // RUN: %dxc -T ps_6_0 -E main -fcgl  %s -spirv | FileCheck %s
-// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s --check-prefix=DBG --check-prefix=VK --implicit-check-not=DebugTypeMember
-// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=rich %s -spirv | FileCheck %s --check-prefix=DBG --check-prefix=RICH --implicit-check-not=DebugTypeMember
+// RUN: %dxc -T ps_6_0 -E main -fcgl -fspv-debug=vulkan %s -spirv | FileCheck %s --check-prefix=DBG --implicit-check-not=DebugTypeMember
 
 // Members with a vk::SpirvType have no debug type and are left out of the
 // $Globals debug info. Their storage is still included in the composite size.
 // DBG: [[end:%[0-9]+]] = OpString "end"
-// RICH: DebugTypeComposite {{.*}} %uint_2600{{ }}
 // DBG: DebugTypeMember [[end]]
-// VK: DebugTypeComposite {{.*}} %uint_2600{{ }}
+// DBG: DebugTypeComposite {{.*}} %uint_2600{{ }}
 // DBG: DebugGlobalVariable {{.*}} %_Globals
 
 typedef vk::SpirvType</* OpTypeInt */ 21, /* size */ 1, /* alignment */ 1, vk::Literal<vk::integral_constant<uint, 8> >, vk::Literal<vk::integral_constant<bool, false> > > type1;
