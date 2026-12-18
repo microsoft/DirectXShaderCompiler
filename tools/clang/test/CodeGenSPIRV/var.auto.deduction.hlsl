@@ -29,7 +29,7 @@
 // CHECK: OpStore %c [[TRUE]]
 // CHECK: OpStore %d [[VEC_CONST]]
 
-RWBuffer<float> output : register(u0);
+hlsl::RWBuffer<float> output : register(u0);
 
 [numthreads(1,1,1)]
 void main() {

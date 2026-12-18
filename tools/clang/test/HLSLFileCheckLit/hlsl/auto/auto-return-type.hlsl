@@ -24,6 +24,8 @@
 // CHECK-LABEL: define internal float @"\01?Clamp01
 // CHECK: ret float
 
+using namespace hlsl;
+
 RWBuffer<float> output : register(u0);
 
 // Deduces int from a single return statement.

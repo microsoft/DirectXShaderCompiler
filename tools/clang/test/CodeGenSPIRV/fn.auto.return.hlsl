@@ -14,7 +14,7 @@
 // CHECK-DAG: %WriteOutput = OpFunction %void None
 // CHECK-DAG: %Sum = OpFunction [[FLOAT]] None
 
-RWBuffer<float> output : register(u0);
+hlsl::RWBuffer<float> output : register(u0);
 
 auto SquareInt(int x) {
     return x * x;

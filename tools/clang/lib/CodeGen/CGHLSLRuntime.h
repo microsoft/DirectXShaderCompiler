@@ -24,6 +24,7 @@ class Value;
 class Constant;
 class TerminatorInst;
 class GlobalVariable;
+class StringRef;
 class Type;
 class BasicBlock;
 class BranchInst;
@@ -54,6 +55,8 @@ class CodeGenFunction;
 
 class RValue;
 class LValue;
+
+bool IsReservedHLSLRecordName(llvm::StringRef Name);
 
 class CGHLSLRuntime {
 protected:

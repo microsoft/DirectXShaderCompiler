@@ -5,6 +5,8 @@
 // the read-only accessors (CommittedStatus, CandidateType, ...) remain
 // callable.
 
+using namespace hlsl;
+
 RaytracingAccelerationStructure RTAS : register(t0);
 
 void use_const(const RayQuery<RAY_FLAG_NONE, 0xff> cq) {

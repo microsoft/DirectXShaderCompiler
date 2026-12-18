@@ -38,7 +38,7 @@ cbuffer CB {
   S cs;
 };
 
-ConstantBuffer<S> cb;
+hlsl::ConstantBuffer<S> cb;
 
 S g; // implicit global cbuffer member - implicitly const.
 

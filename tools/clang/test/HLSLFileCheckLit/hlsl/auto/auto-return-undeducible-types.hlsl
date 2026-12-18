@@ -4,6 +4,8 @@
 // diagnostic, mirroring the checks already performed for 'auto' variables
 // (see auto-undeducible-types.hlsl and auto-no-subobject.hlsl).
 
+using namespace hlsl;
+
 Texture2D<float4> tex : register(t0);
 Texture2DMS<float4> texMS : register(t1);
 
@@ -69,6 +71,6 @@ auto GetDynamicResource2() {
 auto GetDynamicResource(bool IsRW) {
   if (IsRW)
     return ((RWBuffer<float>)ResourceDescriptorHeap[0]);
-  // expected-error@+1 {{'auto' in return type deduced as 'Buffer<float>' here but deduced as 'RWBuffer<float>' in earlier return statement}}
+  // expected-error@+1 {{'auto' in return type deduced as 'hlsl::Buffer<float>' here but deduced as 'hlsl::RWBuffer<float>' in earlier return statement}}
   return ((Buffer<float>)ResourceDescriptorHeap[0]);
 }

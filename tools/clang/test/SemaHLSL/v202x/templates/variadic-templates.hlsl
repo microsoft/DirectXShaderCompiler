@@ -13,6 +13,8 @@
 #error HLSL 202x should define __cpp_variadic_templates
 #endif
 
+using namespace hlsl;
+
 // Template type parameter pack.
 // CHECK: FunctionTemplateDecl {{.*}} Sum
 // CHECK: TemplateTypeParmDecl {{.*}} typename ... Rest

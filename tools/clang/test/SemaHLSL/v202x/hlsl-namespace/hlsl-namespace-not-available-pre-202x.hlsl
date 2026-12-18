@@ -6,6 +6,17 @@
 // Before HLSL 202x, using-directives may name the implicit 'hlsl' namespace,
 // but intrinsics remain global and are not available as namespace members.
 
+hlsl::SamplerState qualifiedSampler; // expected-error{{no type named 'SamplerState' in namespace 'hlsl'}}
+hlsl::SamplerComparisonState qualifiedComparison; // expected-error{{no type named 'SamplerComparisonState' in namespace 'hlsl'}}
+hlsl::sampler qualifiedAlias; // expected-error{{no type named 'sampler' in namespace 'hlsl'}}
+hlsl::ByteAddressBuffer qualifiedBuffer; // expected-error{{no type named 'ByteAddressBuffer' in namespace 'hlsl'}}
+hlsl::RWByteAddressBuffer qualifiedRWBuffer; // expected-error{{no type named 'RWByteAddressBuffer' in namespace 'hlsl'}}
+hlsl::RasterizerOrderedByteAddressBuffer qualifiedROV; // expected-error{{no type named 'RasterizerOrderedByteAddressBuffer' in namespace 'hlsl'}}
+hlsl::RaytracingAccelerationStructure qualifiedScene; // expected-error{{no type named 'RaytracingAccelerationStructure' in namespace 'hlsl'}}
+hlsl::RayDesc qualifiedRay; // expected-error{{no type named 'RayDesc' in namespace 'hlsl'}}
+hlsl::BuiltInTrianglePositions qualifiedPositions; // expected-error{{no type named 'BuiltInTrianglePositions' in namespace 'hlsl'}}
+hlsl::BuiltInTriangleIntersectionAttributes qualifiedAttributes; // expected-error{{no type named 'BuiltInTriangleIntersectionAttributes' in namespace 'hlsl'}}
+
 float UsesFunctionScope(float x) {
   using namespace hlsl;
 #if __HLSL_VERSION < 2021

@@ -35,6 +35,7 @@ class CXXConstructorDecl;
 class CXXMethodDecl;
 class CXXRecordDecl;
 class ClassTemplateDecl;
+class DeclContext;
 class ExtVectorType;
 class FunctionDecl;
 class FunctionTemplateDecl;
@@ -350,8 +351,8 @@ void AddHLSLNodeOutputRecordTemplate(
     bool isCompleteType = true);
 
 clang::CXXRecordDecl *
-DeclareRecordTypeWithHandle(clang::ASTContext &context, llvm::StringRef name,
-                            bool isCompleteType = true,
+DeclareRecordTypeWithHandle(clang::ASTContext &context, clang::DeclContext *DC,
+                            llvm::StringRef name, bool isCompleteType = true,
                             clang::InheritableAttr *Attr = nullptr);
 
 void AddRaytracingConstants(clang::ASTContext &context);
@@ -366,32 +367,27 @@ void AddStdIsEqualImplementation(clang::ASTContext &context, clang::Sema &sema);
 /// record type will have a handle field.
 /// </summary>
 /// <parm name="context">AST context to which template will be added.</param>
+/// <parm name="declContext">Declaration context to contain the
+/// template.</param>
 /// <parm name="templateArgCount">Number of template arguments (one or
 /// two).</param> <parm name="defaultTypeArgValue">If assigned, the default
 /// argument for the element template.</param>
-clang::CXXRecordDecl *DeclareTemplateTypeWithHandle(
-    clang::ASTContext &context, llvm::StringRef name,
-    uint8_t templateArgCount = 1,
-    clang::TypeSourceInfo *defaultTypeArgValue = nullptr,
-    clang::InheritableAttr *Attr = nullptr);
-
 clang::CXXRecordDecl *DeclareTemplateTypeWithHandleInDeclContext(
     clang::ASTContext &context, clang::DeclContext *declContext,
     llvm::StringRef name, uint8_t templateArgCount,
     clang::TypeSourceInfo *defaultTypeArgValue,
     clang::InheritableAttr *Attr = nullptr);
 
-clang::CXXRecordDecl *DeclareUIntTemplatedTypeWithHandle(
-    clang::ASTContext &context, llvm::StringRef typeName,
-    llvm::StringRef templateParamName, clang::InheritableAttr *Attr = nullptr);
 clang::CXXRecordDecl *DeclareUIntTemplatedTypeWithHandleInDeclContext(
     clang::ASTContext &context, clang::DeclContext *declContext,
     llvm::StringRef typeName, llvm::StringRef templateParamName,
     clang::InheritableAttr *Attr = nullptr);
 clang::CXXRecordDecl *
 DeclareConstantBufferViewType(clang::ASTContext &context,
+                              clang::DeclContext *DC,
                               clang::InheritableAttr *Attr);
-clang::CXXRecordDecl *DeclareRayQueryType(clang::ASTContext &context);
+clang::CXXRecordDecl *DeclareRayQueryType(clang::ASTContext &context,
+                                          clang::DeclContext *DC);
 clang::CXXRecordDecl *DeclareHitObjectType(clang::NamespaceDecl &NSDecl);
 clang::CXXRecordDecl *DeclareResourceType(clang::ASTContext &context,
                                           bool bSampler);
@@ -424,10 +420,6 @@ clang::CXXRecordDecl *DeclareNodeOutputArray(clang::ASTContext &Ctx,
                                              DXIL::NodeIOKind Type,
                                              clang::CXXRecordDecl *OutputType,
                                              bool IsRecordTypeTemplate);
-
-clang::CXXRecordDecl *
-DeclareRecordTypeWithHandleAndNoMemberFunctions(clang::ASTContext &context,
-                                                llvm::StringRef name);
 
 clang::VarDecl *DeclareBuiltinGlobal(llvm::StringRef name, clang::QualType Ty,
                                      clang::ASTContext &context);

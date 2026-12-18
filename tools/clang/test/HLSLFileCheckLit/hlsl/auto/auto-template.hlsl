@@ -5,6 +5,7 @@
 //  - auto variables assigned from results of template function instantiations
 
 
+using namespace hlsl;
 
 RWBuffer<float> output : register(u0);
 

@@ -32,8 +32,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### HLSL Language
 
-- Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
-  ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
+- Moved HLSL built-in functions and types into the `hlsl` namespace under
+  HLSL 202x (`vector`/`matrix` templates, numeric aliases, internal types,
+  and legacy platform-specific types remain in the global namespace)
+  [#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918).
 
 #### SPIR-V
 

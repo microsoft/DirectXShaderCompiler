@@ -16,6 +16,11 @@
 namespace vk {
 namespace khr {
 
+#if __HLSL_VERSION > 2021
+using hlsl::RWStructuredBuffer;
+using hlsl::StructuredBuffer;
+#endif
+
 // The base cooperative matrix class. The template arguments correspond to the
 // operands in the OpTypeCooperativeMatrixKHR instruction.
 template <typename ComponentType, Scope scope, uint rows, uint columns,

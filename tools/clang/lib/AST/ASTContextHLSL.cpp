@@ -536,27 +536,12 @@ void hlsl::AddHLSLNodeOutputRecordTemplate(
 /// Adds a new record type in the specified context with the given name. The
 /// record type will have a handle field.
 /// </summary>
-CXXRecordDecl *
-hlsl::DeclareRecordTypeWithHandleAndNoMemberFunctions(ASTContext &context,
-                                                      StringRef name) {
-  BuiltinTypeDeclBuilder typeDeclBuilder(context.getTranslationUnitDecl(), name,
-                                         TagDecl::TagKind::TTK_Struct);
-  typeDeclBuilder.startDefinition();
-  typeDeclBuilder.addField("h", GetHLSLObjectHandleType(context));
-  typeDeclBuilder.completeDefinition();
-  return typeDeclBuilder.getRecordDecl();
-}
-
-/// <summary>
-/// Adds a new record type in the specified context with the given name. The
-/// record type will have a handle field.
-/// </summary>
-CXXRecordDecl *
-hlsl::DeclareRecordTypeWithHandle(ASTContext &context, StringRef name,
-                                  bool isCompleteType /*= true */,
-                                  InheritableAttr *Attr) {
-  BuiltinTypeDeclBuilder typeDeclBuilder(context.getTranslationUnitDecl(), name,
-                                         TagDecl::TagKind::TTK_Struct);
+CXXRecordDecl *hlsl::DeclareRecordTypeWithHandle(
+    ASTContext &context, DeclContext *DC, StringRef name,
+    bool isCompleteType /*= true */, InheritableAttr *Attr) {
+  BuiltinTypeDeclBuilder typeDeclBuilder(DC ? DC
+                                            : context.getTranslationUnitDecl(),
+                                         name, TagDecl::TagKind::TTK_Struct);
   typeDeclBuilder.startDefinition();
   typeDeclBuilder.addField("h", GetHLSLObjectHandleType(context));
   if (Attr)
@@ -962,23 +947,6 @@ void hlsl::AddStdIsEqualImplementation(clang::ASTContext &context,
   }
 }
 
-/// <summary>
-/// Adds a new template type in the specified context with the given name. The
-/// record type will have a handle field.
-/// </summary>
-/// <parm name="context">AST context to which template will be added.</param>
-/// <parm name="typeName">Name of template to create.</param>
-/// <parm name="templateArgCount">Number of template arguments (one or
-/// two).</param> <parm name="defaultTypeArgValue">If assigned, the default
-/// argument for the element template.</param>
-CXXRecordDecl *hlsl::DeclareTemplateTypeWithHandle(
-    ASTContext &context, StringRef name, uint8_t templateArgCount,
-    TypeSourceInfo *defaultTypeArgValue, InheritableAttr *Attr) {
-  return DeclareTemplateTypeWithHandleInDeclContext(
-      context, context.getTranslationUnitDecl(), name, templateArgCount,
-      defaultTypeArgValue, Attr);
-}
-
 CXXRecordDecl *hlsl::DeclareTemplateTypeWithHandleInDeclContext(
     ASTContext &context, DeclContext *declContext, StringRef name,
     uint8_t templateArgCount, TypeSourceInfo *defaultTypeArgValue,
@@ -989,7 +957,7 @@ CXXRecordDecl *hlsl::DeclareTemplateTypeWithHandleInDeclContext(
   DXASSERT(templateArgCount <= 2, "otherwise the function needs to be updated "
                                   "for a different template pattern");
 
-  // Create an object template declaration in translation unit scope.
+  // Create an object template declaration in the requested context.
   // templateArgCount=1: template<typename element> typeName { ... }
   // templateArgCount=2: template<typename element, int count> typeName { ... }
   BuiltinTypeDeclBuilder typeDeclBuilder(declContext, name);
@@ -1205,14 +1173,6 @@ CXXMethodDecl *hlsl::CreateObjectFunctionDeclarationWithParams(
   return functionDecl;
 }
 
-CXXRecordDecl *hlsl::DeclareUIntTemplatedTypeWithHandle(
-    ASTContext &context, StringRef typeName, StringRef templateParamName,
-    InheritableAttr *Attr) {
-  return DeclareUIntTemplatedTypeWithHandleInDeclContext(
-      context, context.getTranslationUnitDecl(), typeName, templateParamName,
-      Attr);
-}
-
 CXXRecordDecl *hlsl::DeclareUIntTemplatedTypeWithHandleInDeclContext(
     ASTContext &context, DeclContext *declContext, StringRef typeName,
     StringRef templateParamName, InheritableAttr *Attr) {
@@ -1230,13 +1190,11 @@ CXXRecordDecl *hlsl::DeclareUIntTemplatedTypeWithHandleInDeclContext(
   return typeDeclBuilder.getRecordDecl();
 }
 
-clang::CXXRecordDecl *
-hlsl::DeclareConstantBufferViewType(clang::ASTContext &context,
-                                    InheritableAttr *Attr) {
+clang::CXXRecordDecl *hlsl::DeclareConstantBufferViewType(
+    clang::ASTContext &context, clang::DeclContext *DC, InheritableAttr *Attr) {
   // Create ConstantBufferView template declaration in translation unit scope
   // like other resource.
   // template<typename T> ConstantBuffer { int h; }
-  DeclContext *DC = context.getTranslationUnitDecl();
   DXASSERT(Attr, "Constbuffer types require an attribute");
 
   const char *TypeName = "ConstantBuffer";
@@ -1257,10 +1215,9 @@ hlsl::DeclareConstantBufferViewType(clang::ASTContext &context,
   return templateRecordDecl;
 }
 
-CXXRecordDecl *hlsl::DeclareRayQueryType(ASTContext &context) {
+CXXRecordDecl *hlsl::DeclareRayQueryType(ASTContext &context, DeclContext *DC) {
   // template<uint kind> RayQuery { ... }
-  BuiltinTypeDeclBuilder typeDeclBuilder(context.getTranslationUnitDecl(),
-                                         "RayQuery");
+  BuiltinTypeDeclBuilder typeDeclBuilder(DC, "RayQuery");
   typeDeclBuilder.addIntegerTemplateParam("constRayFlags",
                                           context.UnsignedIntTy);
   // create an optional second template argument with default value

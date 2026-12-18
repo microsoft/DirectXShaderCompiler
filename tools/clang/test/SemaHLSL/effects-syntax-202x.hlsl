@@ -7,6 +7,7 @@
 // semantic-analysis phases reject the various effects-syntax forms.
 
 // Register and packoffset annotations are still valid and must keep working.
+using namespace hlsl;
 Texture2D tex : register(t1);
 SamplerState samLinear : register(s7);
 

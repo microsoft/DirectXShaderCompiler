@@ -234,6 +234,11 @@ template <ComponentEnum CT, SIZE_TYPE M, SIZE_TYPE N> struct DefaultAlign {
 
 } // namespace __detail
 
+#if __HLSL_VERSION > 2021
+using hlsl::ByteAddressBuffer;
+using hlsl::RWByteAddressBuffer;
+#endif
+
 template <ComponentEnum CT, uint DimA> struct VectorRef {
   ByteAddressBuffer Buf;
   uint Offset;
