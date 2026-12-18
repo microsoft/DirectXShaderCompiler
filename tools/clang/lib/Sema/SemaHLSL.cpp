@@ -2127,8 +2127,7 @@ static void AddHLSLIntrinsicAttr(FunctionDecl *FD, ASTContext &context,
 }
 
 static FunctionDecl *
-AddHLSLIntrinsicFunction(ASTContext &context, DeclContext *DC,
-                         bool isHlslNamespace, LPCSTR tableName,
+AddHLSLIntrinsicFunction(ASTContext &context, DeclContext *DC, LPCSTR tableName,
                          LPCSTR lowering, const HLSL_INTRINSIC *pIntrinsic,
                          std::vector<QualType> *functionArgQualTypesVector) {
   std::vector<QualType> &functionArgQualTypes = *functionArgQualTypesVector;
@@ -2200,8 +2199,7 @@ AddHLSLIntrinsicFunction(ASTContext &context, DeclContext *DC,
   functionDecl->setParams(paramDecls);
   functionDecl->setImplicit(true);
 
-  if (DC->isTranslationUnit() || isHlslNamespace)
-    functionDecl->addAttr(HLSLBuiltinCallAttr::CreateImplicit(context));
+  functionDecl->addAttr(HLSLBuiltinCallAttr::CreateImplicit(context));
 
   return functionDecl;
 }
@@ -5755,9 +5753,9 @@ public:
         if (insertedNewValue) {
           DXASSERT(tableName,
                    "otherwise IDxcIntrinsicTable::GetTableName() failed");
-          intrinsicFuncDecl = AddHLSLIntrinsicFunction(
-              *m_context, T.DC, T.DC == m_hlslNSDecl, tableName, lowering,
-              pIntrinsic, &functionArgTypes);
+          intrinsicFuncDecl =
+              AddHLSLIntrinsicFunction(*m_context, T.DC, tableName, lowering,
+                                       pIntrinsic, &functionArgTypes);
           insertResult.first->setFunctionDecl(intrinsicFuncDecl);
         } else {
           intrinsicFuncDecl = (*insertResult.first).getFunctionDecl();

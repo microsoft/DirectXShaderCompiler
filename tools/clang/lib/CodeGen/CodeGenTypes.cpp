@@ -57,8 +57,9 @@ void CodeGenTypes::addRecordTypeName(const RecordDecl *RD,
   llvm::raw_svector_ostream OS(TypeName);
   OS << RD->getKindName() << '.';
 
+  // HLSL Change Begin - Disambiguate user records whose names are reserved by
+  // the backend.
   QualType RecordTy = Context.getRecordType(RD);
-  // Disambiguate only user records whose names are reserved by the backend.
   if (Context.getLangOpts().HLSL &&
       Context.getLangOpts().HLSLVersion >= hlsl::LangStd::v202x &&
       hlsl::IsUserDefinedRecordType(RecordTy) &&
@@ -67,6 +68,7 @@ void CodeGenTypes::addRecordTypeName(const RecordDecl *RD,
               ? RD->getTypedefNameForAnonDecl()->getQualifiedNameAsString()
               : RD->getQualifiedNameAsString()))
     OS << "user.";
+  // HLSL Change
 
   // Name the codegen type after the typedef name
   // if there is no tag type name available

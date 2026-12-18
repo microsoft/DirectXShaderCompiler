@@ -1,7 +1,7 @@
-// RUN: %dxc -T ps_6_10 -E main -M %s | FileCheck %s
-// RUN: %dxc -T ps_6_10 -E main -verify %s
-// RUN: %dxc -T ps_6_10 -E main -HV 2021 -verify %s
-// RUN: %dxc -T ps_6_10 -E main -HV 202x -verify %s
+// RUN: %dxc -T ps_6_10 -M %s | FileCheck %s
+// RUN: %dxc -T ps_6_10 -verify %s
+// RUN: %dxc -T ps_6_10 -HV 2021 -verify %s
+// RUN: %dxc -T ps_6_10 -HV 202x -verify %s
 
 // Verify that nested embedded HLSL headers (those under subdirectories of
 // tools/clang/lib/Headers/hlsl) are also resolvable through the angled-

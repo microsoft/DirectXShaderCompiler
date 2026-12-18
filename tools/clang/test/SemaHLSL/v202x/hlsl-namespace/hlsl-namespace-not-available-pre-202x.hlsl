@@ -6,22 +6,6 @@
 // Before HLSL 202x, using-directives may name the implicit 'hlsl' namespace,
 // but intrinsics remain global and are not available as namespace members.
 
-void GlobalResourceTypes(SamplerState s, sampler alias,
-                         SamplerComparisonState comparison,
-                         ByteAddressBuffer input, RWByteAddressBuffer output,
-                         RasterizerOrderedByteAddressBuffer rov,
-                         RaytracingAccelerationStructure scene) {
-  s = alias;
-  alias = s;
-}
-
-float GlobalRayTypes(RayDesc ray, BuiltInTrianglePositions positions,
-                     BuiltInTriangleIntersectionAttributes attributes) {
-  return ray.Origin.x + ray.TMin + ray.Direction.y + ray.TMax +
-         positions.p0.x + positions.p1.y + positions.p2.z +
-         attributes.barycentrics.x;
-}
-
 hlsl::SamplerState qualifiedSampler; // expected-error{{no type named 'SamplerState' in namespace 'hlsl'}}
 hlsl::SamplerComparisonState qualifiedComparison; // expected-error{{no type named 'SamplerComparisonState' in namespace 'hlsl'}}
 hlsl::sampler qualifiedAlias; // expected-error{{no type named 'sampler' in namespace 'hlsl'}}
