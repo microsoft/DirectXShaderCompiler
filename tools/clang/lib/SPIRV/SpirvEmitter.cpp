@@ -2036,7 +2036,7 @@ void SpirvEmitter::doHLSLBufferDecl(const HLSLBufferDecl *bufferDecl) {
   // This is a cbuffer/tbuffer decl.
   for (const auto *member : bufferDecl->decls()) {
     if (const auto *varMember = dyn_cast<VarDecl>(member)) {
-      if (varMember->getStorageClass() == StorageClass::SC_Static)
+      if (varMember->isStaticOrConstexpr())
         continue;
 
       // We cannot handle external initialization of column-major matrices now.
@@ -2063,7 +2063,7 @@ void SpirvEmitter::doHLSLBufferDecl(const HLSLBufferDecl *bufferDecl) {
 
   for (const auto *member : bufferDecl->decls()) {
     const auto *varMember = dyn_cast<VarDecl>(member);
-    if (varMember && varMember->getStorageClass() == StorageClass::SC_Static)
+    if (varMember && varMember->isStaticOrConstexpr())
       doVarDecl(varMember);
   }
 }
@@ -2304,7 +2304,7 @@ void SpirvEmitter::doVarDecl(const VarDecl *decl) {
   // ConstantBuffers and TextureBuffers are not HLSLBufferDecls.
   if (const auto *bufferDecl =
           dyn_cast<HLSLBufferDecl>(decl->getDeclContext())) {
-    if (decl->getStorageClass() != StorageClass::SC_Static) {
+    if (!decl->isStaticOrConstexpr()) {
       // This is a VarDecl of cbuffer/tbuffer type.
       doHLSLBufferDecl(bufferDecl);
       return;

@@ -1271,6 +1271,12 @@ public:
     NonParmVarDeclBits.IsConstexpr = IC;
   }
 
+  // HLSL Change Begin
+  bool isStaticOrConstexpr() const {
+    return getStorageClass() == SC_Static || isConstexpr();
+  }
+  // HLSL Change End
+
   /// Whether this variable is the implicit variable for a lambda init-capture.
   bool isInitCapture() const {
     return isa<ParmVarDecl>(this) ? false : NonParmVarDeclBits.IsInitCapture;

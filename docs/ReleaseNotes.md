@@ -34,6 +34,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 - Moved HLSL built-in functions into the `hlsl` namespace under HLSL 202x
   ([#8918](https://github.com/microsoft/DirectXShaderCompiler/issues/8918)).
+- Added `constexpr` variables and functions, including relaxed function-body
+  rules, in HLSL 202x
+  [#8909](https://github.com/microsoft/DirectXShaderCompiler/issues/8909).
 
 #### SPIR-V
 

@@ -3290,7 +3290,9 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp) {
     FunctionDecl *FD = getCurFunctionDecl();
 
     unsigned DiagID;
-    if (getLangOpts().CPlusPlus11 && FD && FD->isConstexpr()) {
+    // HLSL Change Begin
+    if (getLangOpts().AllowsConstexpr() && FD && FD->isConstexpr()) {
+      // HLSL Change End
       // C++11 [stmt.return]p2
       DiagID = diag::err_constexpr_return_missing_expr;
       FD->setInvalidDecl();

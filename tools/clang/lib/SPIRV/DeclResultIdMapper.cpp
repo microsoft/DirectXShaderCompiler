@@ -299,14 +299,6 @@ LocationAndComponent getLocationAndComponentCount(const ASTContext &astContext,
   return {0, 0, false};
 }
 
-/// Returns true if the given decl is a static variable declared inside
-/// a cbuffer/tbuffer/struct. These are not actually part of the
-/// cbuffer/tbuffer/struct, and should not consume a member index.
-bool isStaticBufferDecl(const Decl *decl) {
-  const auto *varDecl = dyn_cast<VarDecl>(decl);
-  return varDecl && varDecl->getStorageClass() == StorageClass::SC_Static;
-}
-
 bool shouldSkipInStructLayout(const Decl *decl) {
   // Ignore implicit generated struct declarations/constructors/destructors
   if (decl->isImplicit())
@@ -1474,9 +1466,9 @@ SpirvVariable *DeclResultIdMapper::createStructOrStructArrayVarOfExplicitLayout(
     auto varType = declDecl->getType();
     if (const auto *fieldVar = dyn_cast<VarDecl>(subDecl)) {
 
-      // Static variables are not part of the struct from a layout perspective.
+      // Static and constexpr variables are not part of the struct layout.
       // Thus, they should not be listed in the struct fields.
-      if (isStaticBufferDecl(fieldVar)) {
+      if (fieldVar->isStaticOrConstexpr()) {
         continue;
       }
 
@@ -1581,7 +1573,7 @@ void DeclResultIdMapper::createCTBuffer(const HLSLBufferDecl *decl) {
 
     const auto *varDecl = cast<VarDecl>(subDecl);
 
-    if (isStaticBufferDecl(varDecl))
+    if (varDecl->isStaticOrConstexpr())
       continue;
 
     if (isResourceType(varDecl->getType())) {
@@ -1761,7 +1753,7 @@ DeclResultIdMapper::createShaderRecordBuffer(const HLSLBufferDecl *decl,
     if (isResourceType(varDecl->getType()))
       continue;
 
-    if (isStaticBufferDecl(varDecl))
+    if (varDecl->isStaticOrConstexpr())
       continue;
 
     registerVariableForDecl(varDecl, createDeclSpirvInfo(bufferVar, index++));

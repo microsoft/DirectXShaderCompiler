@@ -4022,8 +4022,7 @@ HLSLReservedKeyword:
       break;
 
     // constexpr
-    case tok::kw_constexpr:
-      if (getLangOpts().HLSL) { goto HLSLReservedKeyword; } // HLSL Change - reserved for HLSL
+    case tok::kw_constexpr: // HLSL Change: No longer reserved.
       isInvalid = DS.SetConstexprSpec(Loc, PrevSpec, DiagID);
       break;
 

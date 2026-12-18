@@ -193,6 +193,14 @@ public:
   bool HLSLDisallowsVariadicTemplates() const {
     return HLSL && HLSLVersion < hlsl::LangStd::v202x;
   }
+
+  bool AllowsConstexpr() const {
+    return CPlusPlus11 || (HLSL && HLSLVersion >= hlsl::LangStd::v202x);
+  }
+
+  bool AllowsRelaxedConstexpr() const {
+    return CPlusPlus14 || (HLSL && AllowsConstexpr());
+  }
   // HLSL Change Ends
 
   /// \brief Reset all of the options that are not considered when building a

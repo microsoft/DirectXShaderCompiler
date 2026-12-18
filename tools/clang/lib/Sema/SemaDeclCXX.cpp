@@ -901,12 +901,15 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
     case Decl::Enum:
     case Decl::CXXRecord:
       // C++1y allows types to be defined, not just declared.
-      if (cast<TagDecl>(DclIt)->isThisDeclarationADefinition())
+      // HLSL Change Begin
+      if (cast<TagDecl>(DclIt)->isThisDeclarationADefinition() &&
+          !SemaRef.getLangOpts().HLSL)
         SemaRef.Diag(DS->getLocStart(),
                      SemaRef.getLangOpts().CPlusPlus14
                        ? diag::warn_cxx11_compat_constexpr_type_definition
                        : diag::ext_constexpr_type_definition)
           << isa<CXXConstructorDecl>(Dcl);
+      // HLSL Change End
       continue;
 
     case Decl::EnumConstant:
@@ -943,11 +946,14 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
           return false;
         }
       }
-      SemaRef.Diag(VD->getLocation(),
-                   SemaRef.getLangOpts().CPlusPlus14
-                    ? diag::warn_cxx11_compat_constexpr_local_var
-                    : diag::ext_constexpr_local_var)
-        << isa<CXXConstructorDecl>(Dcl);
+      // HLSL Change Begin
+      if (!SemaRef.getLangOpts().HLSL)
+        SemaRef.Diag(VD->getLocation(),
+                     SemaRef.getLangOpts().CPlusPlus14
+                         ? diag::warn_cxx11_compat_constexpr_local_var
+                         : diag::ext_constexpr_local_var)
+            << isa<CXXConstructorDecl>(Dcl);
+      // HLSL Change End
       continue;
     }
 
@@ -1089,7 +1095,7 @@ CheckConstexprFunctionStmt(Sema &SemaRef, const FunctionDecl *Dcl, Stmt *S,
   case Stmt::ContinueStmtClass:
     // C++1y allows all of these. We don't allow them as extensions in C++11,
     // because they don't make sense without variable mutation.
-    if (!SemaRef.getLangOpts().CPlusPlus14)
+    if (!SemaRef.getLangOpts().AllowsRelaxedConstexpr()) // HLSL Change
       break;
     if (!Cxx1yLoc.isValid())
       Cxx1yLoc = S->getLocStart();
@@ -1161,7 +1167,7 @@ bool Sema::CheckConstexprFunctionBody(const FunctionDecl *Dcl, Stmt *Body) {
       return false;
   }
 
-  if (Cxx1yLoc.isValid())
+  if (Cxx1yLoc.isValid() && !getLangOpts().HLSL) // HLSL Change
     Diag(Cxx1yLoc,
          getLangOpts().CPlusPlus14
            ? diag::warn_cxx11_compat_constexpr_body_invalid_stmt
@@ -1223,27 +1229,30 @@ bool Sema::CheckConstexprFunctionBody(const FunctionDecl *Dcl, Stmt *Body) {
       }
     }
   } else {
+    // HLSL Change Begin
     if (ReturnStmts.empty()) {
       // C++1y doesn't require constexpr functions to contain a 'return'
       // statement. We still do, unless the return type might be void, because
       // otherwise if there's no return statement, the function cannot
       // be used in a core constant expression.
-      bool OK = getLangOpts().CPlusPlus14 &&
+      bool OK = getLangOpts().AllowsRelaxedConstexpr() &&
                 (Dcl->getReturnType()->isVoidType() ||
                  Dcl->getReturnType()->isDependentType());
-      Diag(Dcl->getLocation(),
-           OK ? diag::warn_cxx11_compat_constexpr_body_no_return
-              : diag::err_constexpr_body_no_return);
+      if (!OK || !getLangOpts().HLSL)
+        Diag(Dcl->getLocation(),
+             OK ? diag::warn_cxx11_compat_constexpr_body_no_return
+                : diag::err_constexpr_body_no_return);
       return OK;
     }
-    if (ReturnStmts.size() > 1) {
+    if (ReturnStmts.size() > 1 && !getLangOpts().HLSL) {
       Diag(ReturnStmts.back(),
            getLangOpts().CPlusPlus14
-             ? diag::warn_cxx11_compat_constexpr_body_multiple_return
-             : diag::ext_constexpr_body_multiple_return);
+               ? diag::warn_cxx11_compat_constexpr_body_multiple_return
+               : diag::ext_constexpr_body_multiple_return);
       for (unsigned I = 0; I < ReturnStmts.size() - 1; ++I)
         Diag(ReturnStmts[I], diag::note_constexpr_body_previous_return);
     }
+    // HLSL Change End
   }
 
   // C++11 [dcl.constexpr]p5:
