@@ -22,8 +22,8 @@
 ;
 ; Note this relies on the runs laying out the heap differently, so it detects the
 ; regression with high probability rather than with certainty; there are three
-; instructions using @g_cond here and three inlined scopes, and a third comparison
-; is added to shrink the chance of a coincidental match.
+; instructions using @g_cond here across three scopes (main and the inlined foo
+; and bar), and a third run is added to shrink the chance of a coincidental match.
 
 ; CHECK: @main
 ; CHECK: %[[alloca:.+]] = alloca i32
