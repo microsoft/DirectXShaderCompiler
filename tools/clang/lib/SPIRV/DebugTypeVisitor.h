@@ -14,6 +14,7 @@
 #include "clang/SPIRV/SpirvContext.h"
 #include "clang/SPIRV/SpirvVisitor.h"
 #include "llvm/ADT/Optional.h"
+#include "llvm/ADT/SmallPtrSet.h"
 
 namespace clang {
 namespace spirv {
@@ -104,6 +105,10 @@ private:
   LowerTypeVisitor &spvTypeVisitor; /// QualType to SPIR-V type visitor
 
   SpirvLayoutRule currentDebugInstructionLayoutRule; /// SPIR-V layout rule
+
+  /// Template specializations whose debug types are being lowered.
+  llvm::SmallPtrSet<const ClassTemplateSpecializationDecl *, 4>
+      templatesInProgress;
 };
 
 } // end namespace spirv

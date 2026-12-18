@@ -31,8 +31,9 @@ void addTemplateTypeAndItsParamsToModule(SpirvModule *module,
 }
 
 namespace {
-// Returns false for types that have no debug type, such as vk::SpirvType,
-// forward pointers, or arrays of or pointers to them.
+// Returns false for types that lowerToDebugType cannot lower, such as void,
+// sampled images, vk::SpirvType, forward pointers, or arrays of or pointers to
+// them.
 bool hasDebugType(const SpirvType *type) {
   while (true) {
     if (const auto *arrType = dyn_cast<ArrayType>(type))
@@ -42,7 +43,26 @@ bool hasDebugType(const SpirvType *type) {
     else if (const auto *ptrType = dyn_cast<SpirvPointerType>(type))
       type = ptrType->getPointeeType();
     else
-      return !isa<SpirvIntrinsicType>(type) && !isa<ForwardPointerType>(type);
+      break;
+  }
+  switch (type->getKind()) {
+  case SpirvType::TK_Bool:
+  case SpirvType::TK_Integer:
+  case SpirvType::TK_Float:
+  case SpirvType::TK_Vector:
+  case SpirvType::TK_Matrix:
+  case SpirvType::TK_Image:
+  case SpirvType::TK_Sampler:
+  case SpirvType::TK_Struct:
+  case SpirvType::TK_NodePayloadArrayAMD:
+  case SpirvType::TK_Function:
+  case SpirvType::TK_AccelerationStructureNV:
+  case SpirvType::TK_RayQueryKHR:
+  case SpirvType::TK_BufferEXT:
+  case SpirvType::TK_UntypedPointerKHR:
+    return true;
+  default:
+    return false;
   }
 }
 } // namespace
@@ -265,10 +285,18 @@ SpirvDebugTypeTemplate *DebugTypeVisitor::lowerDebugTypeTemplate(
     if (argList[i].getKind() != clang::TemplateArgument::ArgKind::Type)
       continue;
 
+    // An incomplete type, such as void or a declared but undefined struct,
+    // cannot be lowered.
+    const QualType argType = argList[i].getAsType();
+    if (argType->isIncompleteType())
+      continue;
+
     // Lower DebugTypeTemplateParameter.
     const auto *spvType = spvTypeVisitor.lowerType(
-        argList[i].getAsType(), currentDebugInstructionLayoutRule, llvm::None,
+        argType, currentDebugInstructionLayoutRule, llvm::None,
         debugTypeComposite->getSourceLocation());
+    if (!hasDebugType(spvType))
+      continue;
     debugTypeTemplateParam = spvContext.createDebugTypeTemplateParameter(
         &argList[i], "TemplateParam", lowerToDebugType(spvType),
         getDebugInfoNone(), debugTypeComposite->getSource(),
@@ -315,7 +343,15 @@ DebugTypeVisitor::lowerToDebugTypeComposite(const SpirvType *type) {
     // The size of an opaque type must be DebugInfoNone and its name must
     // start with "@".
     debugTypeComposite->markAsOpaqueType(getDebugInfoNone());
-    return lowerDebugTypeTemplate(templateDecl, debugTypeComposite);
+
+    // A template argument that refers back to this specialization would
+    // recurse forever, so describe the inner use without its parameters.
+    if (!templatesInProgress.insert(templateDecl).second)
+      return debugTypeComposite;
+    auto *debugTypeTemplate =
+        lowerDebugTypeTemplate(templateDecl, debugTypeComposite);
+    templatesInProgress.erase(templateDecl);
+    return debugTypeTemplate;
   } else {
     // If SpirvType is StructType, it is a normal struct/class. Otherwise,
     // it must be an image or a sampler type that is an opaque type.
