@@ -28,6 +28,10 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Casting.h"
 
+#ifndef _Outptr_
+#define _Outptr_
+#endif
+
 namespace clang {
 class ASTContext;
 class AttributeList;

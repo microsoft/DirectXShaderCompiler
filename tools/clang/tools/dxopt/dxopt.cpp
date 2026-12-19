@@ -114,7 +114,7 @@ static void PrintOptOutput(LPCWSTR pFileName, IDxcBlob *pBlob,
   IFT(g_DxcSupport.CreateInstance(CLSID_DxcLibrary, &pLibrary));
 #ifdef _WIN32
   IFT(pLibrary->GetBlobAsWide(pOutputText, &pOutputText16));
-  wprintf(L"%*s", (int)pOutputText16->GetBufferSize(),
+  wprintf(L"%*ls", (int)pOutputText16->GetBufferSize(),
           (wchar_t *)pOutputText16->GetBufferPointer());
 #else
   IFT(pLibrary->GetBlobAsUtf8(pOutputText, &pOutputText16));
@@ -136,21 +136,21 @@ static void PrintPasses(IDxcOptimizer *pOptimizer, bool includeDetails) {
     IFT(pOptimizer->GetAvailablePass(i, &pPass));
     IFT(pPass->GetOptionName(&pName));
     if (!includeDetails) {
-      wprintf(L"%s\n", pName.m_pData);
+      wprintf(L"%ls\n", pName.m_pData);
       continue;
     }
 
     CComHeapPtr<wchar_t> pDescription;
     IFT(pPass->GetDescription(&pDescription));
     if (*pDescription) {
-      wprintf(L"%s - %s\n", pName.m_pData, pDescription.m_pData);
+      wprintf(L"%ls - %ls\n", pName.m_pData, pDescription.m_pData);
     } else {
-      wprintf(L"%s\n", pName.m_pData);
+      wprintf(L"%ls\n", pName.m_pData);
     }
     UINT32 argCount;
     IFT(pPass->GetOptionArgCount(&argCount));
     if (argCount) {
-      wprintf(L"%s", L"Options:\n");
+      wprintf(L"%ls", L"Options:\n");
       for (UINT32 argIdx = 0; argIdx < argCount; ++argIdx) {
         CComHeapPtr<wchar_t> pArgName;
         CComHeapPtr<wchar_t> pArgDescription;
@@ -158,12 +158,12 @@ static void PrintPasses(IDxcOptimizer *pOptimizer, bool includeDetails) {
         IFT(pPass->GetOptionArgDescription(argIdx, &pArgDescription));
         if (pArgDescription.m_pData && *pArgDescription.m_pData &&
             !wcsieq(L"None", pArgDescription.m_pData)) {
-          wprintf(L"  %s - %s\n", pArgName.m_pData, pArgDescription.m_pData);
+          wprintf(L"  %ls - %ls\n", pArgName.m_pData, pArgDescription.m_pData);
         } else {
-          wprintf(L"  %s\n", pArgName.m_pData);
+          wprintf(L"  %ls\n", pArgName.m_pData);
         }
       }
-      wprintf(L"%s", L"\n");
+      wprintf(L"%ls", L"\n");
     }
   }
 }
@@ -210,7 +210,7 @@ static void ReadFileOpts(LPCWSTR pPassFileName, IDxcBlobEncoding **ppPassOpts,
 
 static void PrintHelp() {
   wprintf(
-      L"%s",
+      L"%ls",
       L"Performs optimizations on a bitcode file by running a sequence of "
       L"passes.\n\n"
       L"dxopt [-? | -passes | -pass-details | -pf [PASS-FILE] | [-o=OUT-FILE] "
@@ -312,7 +312,7 @@ int main(int argc, const char **argv) {
     }
 
     if (passFileName && optArgCount) {
-      wprintf(L"%s", L"Cannot specify both command-line options and an pass "
+      wprintf(L"%ls", L"Cannot specify both command-line options and an pass "
                      L"option file.\n");
       return 1;
     }
