@@ -1,4 +1,4 @@
-// RUN: not %dxc -spirv -E main -T cs_6_7 %s 2>&1 | FileCheck %s
+// RUN: %dxc -spirv -E main -T cs_6_7 %s -verify
 
 struct Content {
   int a;
@@ -16,8 +16,6 @@ void foo(const BufferContent bc) {
 [numthreads(1, 1, 1)]
 void main() {
   static BufferContent bcs = buf[0];
-  static BufferBuffer bbs = (BufferContent)bcs;
+  static BufferBuffer bbs = (BufferContent)bcs; // expected-error{{cannot initialize a variable of type 'BufferPointer<BufferContent>' with an lvalue of type 'BufferPointer<Content>'}}
 }
-
-// CHECK: cannot initialize a variable of type 'BufferPointer<BufferContent>' with an lvalue of type 'BufferPointer<Content>'
 

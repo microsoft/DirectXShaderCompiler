@@ -1,6 +1,4 @@
-// RUN: not %dxc -T ms_6_5 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
-
-// CHECK: 21:9: error: 'primitives' object must be an out parameter
+// RUN: %dxc -T ms_6_5 -E main %s -spirv -verify
 
 struct MeshPerVertex {
     float4 position : SV_Position;
@@ -18,7 +16,7 @@ struct MeshPerPrimitive {
 [numthreads(NUM_THREADS, 1, 1)]
 void main(
         out vertices MeshPerVertex verts[MAX_VERT],
-        in primitives MeshPerPrimitive prims[MAX_PRIM],
+        in primitives MeshPerPrimitive prims[MAX_PRIM], // expected-error{{'primitives' object must be an out parameter}}
         out indices uint3 primitiveInd[MAX_PRIM])
 {
 }

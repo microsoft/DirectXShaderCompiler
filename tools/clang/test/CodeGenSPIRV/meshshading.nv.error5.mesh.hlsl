@@ -1,6 +1,4 @@
-// RUN: not %dxc -T ms_6_5 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
-
-// CHECK: 16:9: error: 'vertices' object must be an out parameter
+// RUN: %dxc -T ms_6_5 -E main %s -spirv -verify
 
 struct MeshPerVertex {
     float4 position : SV_Position;
@@ -13,7 +11,7 @@ struct MeshPerVertex {
 [outputtopology("triangle")]
 [numthreads(NUM_THREADS, 1, 1)]
 void main(
-        in vertices MeshPerVertex verts[MAX_VERT],
+        in vertices MeshPerVertex verts[MAX_VERT], // expected-error{{'vertices' object must be an out parameter}}
         out indices uint3 primitiveInd[MAX_PRIM])
 {
 }

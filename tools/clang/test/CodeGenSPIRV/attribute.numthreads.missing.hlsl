@@ -1,4 +1,4 @@
-// RUN: not %dxc -T cs_6_0 -E main -fcgl  %s -spirv  2>&1 | FileCheck %s
+// RUN: %dxc -T cs_6_0 -E main %s -spirv -verify
 
-// CHECK: 4:6: error: compute entry point must have a valid numthreads attribute
+// expected-error@+1{{compute entry point must have a valid numthreads attribute}}
 void main() {}

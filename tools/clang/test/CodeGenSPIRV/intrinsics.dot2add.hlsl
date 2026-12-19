@@ -1,9 +1,7 @@
-// RUN: %dxc -E main -T ps_6_4 -enable-16bit-types -spirv -O0 %s 2>&1 | FileCheck %s
+// RUN: %dxc -E main -T ps_6_4 -enable-16bit-types -spirv -O0 %s | FileCheck %s
+// RUN: %dxc -E main -T ps_6_4 -enable-16bit-types -spirv %s -verify
 
 float main() : SV_Target {
-// CHECK: warning: conversion from larger type 'float' to smaller type 'vector<half, 2>', possible loss of data
-// CHECK: warning: conversion from larger type 'int4' to smaller type 'vector<half, 2>', possible loss of data
-// CHECK: warning: implicit truncation of vector type
   float res = 0;
 
   half2 input1A;
@@ -56,7 +54,9 @@ float main() : SV_Target {
 // CHECK: [[extract3A_1:%[0-9]+]] = OpCompositeExtract %float [[convert3A]] 1
 // CHECK: [[add3A:%[0-9]+]] = OpFAdd %float [[extract3A_0]] [[extract3A_1]]
 // CHECK: [[res3:%[0-9]+]] = OpFAdd %float [[add3A]] [[acc3]]
-  res += dot2add(input3A, input3B, acc3);
+  res += dot2add(input3A, input3B, acc3); // expected-warning{{conversion from larger type 'float' to smaller type 'vector<half, 2>', possible loss of data}}
+  // expected-warning@-1{{conversion from larger type 'int4' to smaller type 'vector<half, 2>', possible loss of data}}
+  // expected-warning@-2{{implicit truncation of vector type}}
 
   return res;
 }
