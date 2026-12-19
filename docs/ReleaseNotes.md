@@ -98,6 +98,11 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- SPIR-V: Fixed a crash when a mesh shader writes to an output whose
+  attributes are inside a nested struct, and mesh shader outputs with base
+  classes dropping or miscompiling writes to the inherited fields
+  [#7340](https://github.com/microsoft/DirectXShaderCompiler/issues/7340),
+  [#8475](https://github.com/microsoft/DirectXShaderCompiler/issues/8475).
 
 ### Upcoming Preview Release
 

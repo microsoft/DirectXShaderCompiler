@@ -469,6 +469,11 @@ private:
     } kind = Kind::None;
     const DeclaratorDecl *decl = nullptr;
     llvm::SmallVector<SpirvInstruction *, 4> indices;
+    // For attributes and attribute blocks: whether the output is the
+    // per-primitive one, and for attributes the fields from the output down to
+    // the attribute. See DeclResultIdMapper::getMSOutStageVar().
+    bool perPrimitive = false;
+    llvm::SmallVector<const FieldDecl *, 4> fieldPath;
   };
 
   bool collectMSOutDest(const Expr *lhs, MSOutDest *dest);
@@ -482,11 +487,22 @@ private:
   tryToAssignToMSOutAttrsOrIndices(const Expr *lhs, SpirvInstruction *rhs,
                                    SpirvInstruction *vecComponent = nullptr);
 
-  /// Emit instructions for assigning to the given mesh out attribute.
+  /// Emit instructions for assigning to the mesh out attribute that fieldPath
+  /// leads to, from the per-vertex or the per-primitive output down to the
+  /// attribute.
   void assignToMSOutAttribute(
-      const DeclaratorDecl *decl, SpirvInstruction *value,
+      bool perPrimitive, llvm::SmallVectorImpl<const FieldDecl *> &fieldPath,
+      SpirvInstruction *value,
       const llvm::SmallVector<SpirvInstruction *, 4> &indices,
       SourceLocation loc);
+
+  /// Emit instructions for assigning a struct value to the mesh out attributes
+  /// of its base classes and fields. fieldPath leads to the struct.
+  void
+  assignToMSOutStruct(QualType type, SpirvInstruction *value,
+                      const llvm::SmallVector<SpirvInstruction *, 4> &indices,
+                      SourceLocation loc, bool perPrimitive,
+                      llvm::SmallVectorImpl<const FieldDecl *> &fieldPath);
 
   /// Emit instructions for assigning to the given mesh out indices object.
   void

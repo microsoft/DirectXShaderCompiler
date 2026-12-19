@@ -21,6 +21,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/Optional.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 
 #include "GlPerVertex.h"
@@ -463,7 +464,16 @@ private:
     // If arraySize is not zero, invocationId gives the index to used when
     // generating a write to the stage variable.
     llvm::Optional<SpirvInstruction *> invocationId;
+
+    // For outputs, the fields leading from the output down to the current
+    // member. Base classes are not part of it.
+    llvm::SmallVector<const FieldDecl *, 4> fieldPath;
   };
+
+  /// \brief Records the stage variable created for a mesh shader output
+  /// member, or null for one that has none. See getMSOutStageVar().
+  void recordMSOutStageVar(const StageVarDataBundle &stageVarData,
+                           SpirvVariable *varInstr);
 
   /// \brief Returns the SPIR-V information for the given decl.
   /// Returns nullptr if no such decl was previously registered.
@@ -564,11 +574,26 @@ public:
   /// \brief Returns the given decl's HLSL semantic information.
   static SemanticInfo getStageVarSemantic(const NamedDecl *decl);
 
-  /// \brief Returns SPIR-V instruction for given stage var decl.
-  SpirvInstruction *getStageVarInstruction(const DeclaratorDecl *decl) {
-    auto *value = stageVarInstructions.lookup(decl);
-    assert(value);
-    return value;
+  /// \brief Returns the stage variable created for the mesh shader output
+  /// member reached through the given path of fields, in the per-vertex or the
+  /// per-primitive output. The member's decl alone is not enough, since a
+  /// struct type used twice reaches the same field decl twice.
+  SpirvVariable *
+  getMSOutStageVar(bool perPrimitive,
+                   llvm::ArrayRef<const FieldDecl *> fieldPath) const {
+    const auto *record = findMSOutStageVar(perPrimitive, fieldPath);
+    return record ? record->instr : nullptr;
+  }
+
+  /// \brief Returns the semantic that the stage variable for the given mesh
+  /// shader output member was created with. It differs from the member's own
+  /// semantic when it is a field of a struct that has a semantic attached.
+  SemanticInfo
+  getMSOutStageVarSemantic(bool perPrimitive,
+                           llvm::ArrayRef<const FieldDecl *> fieldPath) const {
+    if (const auto *record = findMSOutStageVar(perPrimitive, fieldPath))
+      return record->semantic;
+    return getStageVarSemantic(fieldPath.back());
   }
 
   SpirvVariable *getMSOutIndicesBuiltin() {
@@ -1052,6 +1077,36 @@ private:
   /// creating that stage variable, so that we don't need to query them again
   /// for reading and writing.
   llvm::DenseMap<const ValueDecl *, SpirvVariable *> stageVarInstructions;
+
+  /// A stage variable of a mesh shader output, with the path of fields it was
+  /// created for. instr is null for a clip or cull distance, which GlPerVertex
+  /// handles. See getMSOutStageVar().
+  struct MSOutStageVar {
+    bool perPrimitive;
+    llvm::SmallVector<const FieldDecl *, 4> fieldPath;
+    SpirvVariable *instr;
+    // The semantic the variable was created with, or the member's own for a
+    // clip or cull distance.
+    SemanticInfo semantic;
+  };
+  llvm::SmallVector<MSOutStageVar, 8> msOutStageVars;
+
+  /// \brief Returns the newest record for the given mesh shader output member,
+  /// or null if it has none. Entry points sharing an output type each create
+  /// their own variables, and the newest ones belong to the entry point being
+  /// emitted. Helpers with mesh output parameters are emitted after all entry
+  /// points, so the records of earlier entry points are kept. A clip or cull
+  /// distance has a record without a variable, so that it does not find an
+  /// earlier entry point's variable for the same member.
+  const MSOutStageVar *
+  findMSOutStageVar(bool perPrimitive,
+                    llvm::ArrayRef<const FieldDecl *> fieldPath) const {
+    for (const auto &record : llvm::reverse(msOutStageVars))
+      if (record.perPrimitive == perPrimitive &&
+          llvm::makeArrayRef(record.fieldPath) == fieldPath)
+        return &record;
+    return nullptr;
+  }
 
   /// Special case for the Indices builtin:
   /// - this builtin has a different layout in HLSL & SPIR-V, meaning it

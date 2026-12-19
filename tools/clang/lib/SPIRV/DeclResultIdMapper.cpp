@@ -917,8 +917,8 @@ bool DeclResultIdMapper::createStageOutputVar(const DeclaratorDecl *decl,
       storedValue == nullptr || spvContext.isGS() || spvContext.isMS();
 
   StageVarDataBundle stageVarData = {
-      decl, &inheritSemantic, false,     sigPoint,
-      type, arraySize,        "out.var", llvm::None};
+      decl,      &inheritSemantic, false,      sigPoint, type,
+      arraySize, "out.var",        llvm::None, {}};
   return createStageVars(stageVarData, /*asInput=*/false, &storedValue,
                          noWriteBack);
 }
@@ -937,8 +937,8 @@ bool DeclResultIdMapper::createStageOutputVar(const DeclaratorDecl *decl,
   SemanticInfo inheritSemantic = {};
 
   StageVarDataBundle stageVarData = {
-      decl, &inheritSemantic, false,     sigPoint,
-      type, arraySize,        "out.var", invocationId};
+      decl,      &inheritSemantic, false,        sigPoint, type,
+      arraySize, "out.var",        invocationId, {}};
   return createStageVars(stageVarData, /*asInput=*/false, &storedValue,
                          /*noWriteBack=*/false);
 }
@@ -986,7 +986,8 @@ bool DeclResultIdMapper::createStageInputVar(const ParmVarDecl *paramDecl,
         type,
         arraySize,
         "in.var",
-        llvm::None};
+        llvm::None,
+        {}};
     return createStageVars(stageVarData, /*asInput=*/true, loadedValue,
                            /*noWriteBack=*/false);
   }
@@ -2995,6 +2996,7 @@ bool DeclResultIdMapper::createStructOutputVar(
     memberVarData.decl = field;
     memberVarData.type = field->getType();
     memberVarData.asNoInterp |= field->hasAttr<HLSLNoInterpolationAttr>();
+    memberVarData.fieldPath.push_back(field);
     if (!createStageVars(memberVarData, false, &subValue, noWriteBack))
       return false;
   }
@@ -3731,7 +3733,19 @@ SpirvVariable *DeclResultIdMapper::createSpirvInterfaceVariable(
   // function/parameter/variable. All are DeclaratorDecls.
   stageVarInstructions[cast<DeclaratorDecl>(stageVarData.decl)] = varInstr;
 
+  recordMSOutStageVar(stageVarData, varInstr);
+
   return varInstr;
+}
+
+void DeclResultIdMapper::recordMSOutStageVar(
+    const StageVarDataBundle &stageVarData, SpirvVariable *varInstr) {
+  const auto sigPointKind = stageVarData.sigPoint->GetKind();
+  if (sigPointKind == hlsl::SigPoint::Kind::MSOut ||
+      sigPointKind == hlsl::SigPoint::Kind::MSPOut)
+    msOutStageVars.push_back({sigPointKind == hlsl::SigPoint::Kind::MSPOut,
+                              stageVarData.fieldPath, varInstr,
+                              *stageVarData.semantic});
 }
 
 QualType DeclResultIdMapper::getTypeForSpirvStageVariable(
@@ -3897,8 +3911,10 @@ bool DeclResultIdMapper::createStageVars(StageVarDataBundle &stageVarData,
     if (glPerVertex.tryToAccess(
             sigPointKind, semanticKind, stageVarData.semantic->index,
             stageVarData.invocationId, value, noWriteBack,
-            /*vecComponent=*/nullptr, stageVarData.decl->getLocation()))
+            /*vecComponent=*/nullptr, stageVarData.decl->getLocation())) {
+      recordMSOutStageVar(stageVarData, nullptr);
       return true;
+    }
 
     SpirvVariable *varInstr = createSpirvInterfaceVariable(stageVarData);
     if (!varInstr) {
