@@ -61,9 +61,6 @@ struct __declspec(uuid("00000000-0000-0000-C000-000000000046")) IUnknown;
 //===----------------------------------------------------------------------===//
 #define ATLASSERT assert
 
-#define CoTaskMemAlloc malloc
-#define CoTaskMemFree free
-
 #define ARRAYSIZE(array) (sizeof(array) / sizeof(array[0]))
 
 // If it is GCC, there is no UUID support and we must emulate it.
@@ -221,6 +218,10 @@ struct __declspec(uuid("00000000-0000-0000-C000-000000000046")) IUnknown;
 
 #define UInt32Add UIntAdd
 #define Int32ToUInt32 IntToUInt
+
+#ifndef DXC_API_IMPORT
+#define DXC_API_IMPORT __attribute__((visibility("default")))
+#endif
 
 //===--------------------- HRESULT Related Macros -------------------------===//
 
@@ -731,12 +732,20 @@ public:
 
 //===--------------------------- BSTR Allocation --------------------------===//
 
-void SysFreeString(BSTR bstrString);
+extern "C" DXC_API_IMPORT void __stdcall SysFreeString(BSTR bstrString);
 // Allocate string with length prefix
-BSTR SysAllocStringLen(const OLECHAR *strIn, UINT ui);
+extern "C" DXC_API_IMPORT BSTR __stdcall SysAllocStringLen(const OLECHAR *strIn,
+                                                           UINT ui);
 
 //===--------------------------- BSTR Length ------------------------------===//
-unsigned int SysStringLen(const BSTR bstrString);
+
+extern "C" DXC_API_IMPORT UINT __stdcall SysStringByteLen(BSTR bstr);
+extern "C" DXC_API_IMPORT UINT __stdcall SysStringLen(BSTR pbstr);
+
+//===-------------------------- CoTask Allocation -------------------------===//
+
+extern "C" DXC_API_IMPORT LPVOID __stdcall CoTaskMemAlloc(SIZE_T cb);
+extern "C" DXC_API_IMPORT void __stdcall CoTaskMemFree(LPVOID pv);
 
 //===--------------------- UTF-8 Related Types ----------------------------===//
 
