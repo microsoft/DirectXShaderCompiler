@@ -98,6 +98,9 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Fixed `-Zi` debug info for static globals used in inlined functions pointing
+  at the wrong subprogram, which the LLVM verifier rejects
+  [#8592](https://github.com/microsoft/DirectXShaderCompiler/issues/8592).
 
 ### Upcoming Preview Release
 
