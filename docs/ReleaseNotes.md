@@ -48,6 +48,9 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fixed invalid SPIR-V for single-component writes through
   `<obj>.sample[idx][coord]` on `RWTexture2DMS` and `RWTexture2DMSArray`
   [#5244](https://github.com/microsoft/DirectXShaderCompiler/issues/5244).
+- Fixed invalid `OpCopyLogical` instructions when copying constant-buffer structs
+  or arrays to storage buffers with identical lowered types
+  [#9083](https://github.com/microsoft/DirectXShaderCompiler/issues/9083).
 - Partial writes, compound assignments and increments of a `RWBuffer` or
   `RWTexture` element, such as `tex[coord].x += v`, now evaluate the resource,
   coordinate and sample once, so side effects in them happen once.
