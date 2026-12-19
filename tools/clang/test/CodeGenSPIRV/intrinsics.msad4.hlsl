@@ -1,5 +1,7 @@
 // RUN: %dxc -T vs_6_0 -E main -fcgl  %s -spirv | FileCheck %s
 
+// Check that source windows use logical right shifts by 8, 16, and 24 bits.
+
 // CHECK: [[glsl:%[0-9]+]] = OpExtInstImport "GLSL.std.450"
 
 uint4 main(uint reference : REF, uint2 source :SOURCE, uint4 accum : ACCUM) : MSAD_RESULT
@@ -9,9 +11,9 @@ uint4 main(uint reference : REF, uint2 source :SOURCE, uint4 accum : ACCUM) : MS
 // CHECK-NEXT:     [[src:%[0-9]+]] = OpLoad %v2uint %source
 // CHECK-NEXT:   [[accum:%[0-9]+]] = OpLoad %v4uint %accum
 // CHECK-NEXT:    [[src0:%[0-9]+]] = OpCompositeExtract %uint [[src]] 0
-// CHECK-NEXT:  [[src0s8:%[0-9]+]] = OpShiftLeftLogical %uint [[src0]] %uint_8
-// CHECK-NEXT: [[src0s16:%[0-9]+]] = OpShiftLeftLogical %uint [[src0]] %uint_16
-// CHECK-NEXT: [[src0s24:%[0-9]+]] = OpShiftLeftLogical %uint [[src0]] %uint_24
+// CHECK-NEXT:  [[src0s8:%[0-9]+]] = OpShiftRightLogical %uint [[src0]] %uint_8
+// CHECK-NEXT: [[src0s16:%[0-9]+]] = OpShiftRightLogical %uint [[src0]] %uint_16
+// CHECK-NEXT: [[src0s24:%[0-9]+]] = OpShiftRightLogical %uint [[src0]] %uint_24
 // CHECK-NEXT:    [[src1:%[0-9]+]] = OpCompositeExtract %uint [[src]] 1
 // CHECK-NEXT:    [[bfi0:%[0-9]+]] = OpBitFieldInsert %uint [[src0s8]] [[src1]] %uint_24 %uint_8
 // CHECK-NEXT:    [[bfi1:%[0-9]+]] = OpBitFieldInsert %uint [[src0s16]] [[src1]] %uint_16 %uint_16
