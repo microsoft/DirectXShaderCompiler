@@ -72,6 +72,8 @@ line upon naming the release. Refer to previous for appropriate section names.
   with `-fvk-invert-y`.
 - SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
   integer storage.
+- SPIR-V debug info now reports source columns from the original source
+  rather than from preprocessed output.
 
 #### Bug Fixes
 
