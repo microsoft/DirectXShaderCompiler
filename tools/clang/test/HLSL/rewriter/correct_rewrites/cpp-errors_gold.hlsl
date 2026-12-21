@@ -1,12 +1,12 @@
 // Rewrite unchanged result:
-const float f_arr_empty_init[] = { 1, 2, 3 };
+float const f_arr_empty_init[] = { 1, 2, 3 };
 struct s_arr_i_f {
   int i;
   float f;
 };
-const s_arr_i_f arr_struct_none[] = {  };
-const s_arr_i_f arr_struct_one[] = { 1, 2 };
-const s_arr_i_f arr_struct_two[] = { 1, 2, 3, 4 };
+s_arr_i_f const arr_struct_none[] = {  };
+s_arr_i_f const arr_struct_one[] = { 1, 2 };
+s_arr_i_f const arr_struct_two[] = { 1, 2, 3, 4 };
 const int g_int;
 const unsigned int g_unsigned_int;
 static int static_int() {

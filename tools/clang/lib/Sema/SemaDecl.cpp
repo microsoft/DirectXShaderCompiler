@@ -5698,6 +5698,15 @@ Sema::ActOnVariableDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   DeclSpec::SCS SCSpec = D.getDeclSpec().getStorageClassSpec();
   StorageClass SC = StorageClassSpecToVarDeclStorageClass(D.getDeclSpec());
 
+  // HLSL Change Begin - static data members need internal linkage for lowering.
+  if (getLangOpts().HLSL && SC == SC_None && DC->isRecord() &&
+      !CurContext->isRecord() && Previous.isSingleResult()) {
+    if (const VarDecl *PrevVD = dyn_cast<VarDecl>(Previous.getFoundDecl()))
+      if (PrevVD->isStaticDataMember())
+        SC = SC_Static;
+  }
+  // HLSL Change End
+
   // dllimport globals without explicit storage class are treated as extern. We
   // have to change the storage class this early to get the right DeclContext.
   if (SC == SC_None && !DC->isRecord() &&
@@ -6580,6 +6589,41 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
       return;
     }
   }
+
+  // HLSL Change Begin
+  // Qualify each variable, not the shared declaration specifiers: a declaration
+  // group can also contain functions or definitions of static data members.
+  DeclContext *DC = NewVD->getDeclContext();
+  if (getLangOpts().HLSL && !T->isDependentType() &&
+      (DC->isFileContext() || isa<HLSLBufferDecl>(DC)) &&
+      NewVD->getStorageClass() != SC_Static &&
+      !NewVD->hasAttr<HLSLGroupSharedAttr>() &&
+      !(getLangOpts().EnableDX9CompatMode &&
+        getLangOpts().HLSLVersion <= hlsl::LangStd::v2016)) {
+    // Complete array elements and instantiated member classes as well as class
+    // template specializations before inspecting their fields.
+    QualType ElementType = Context.getBaseElementType(T);
+    if (RequireCompleteType(NewVD->getLocation(), ElementType,
+                            diag::err_typecheck_decl_incomplete_type)) {
+      NewVD->setInvalidDecl();
+      return;
+    }
+    if (const RecordType *RT = ElementType->getAs<RecordType>()) {
+      if (RT->getDecl()->isInvalidDecl()) {
+        NewVD->setInvalidDecl();
+        return;
+      }
+    }
+    if (!T.isConstQualified() && IsTypeNumeric(this, T)) {
+      T = Context.getConstType(T);
+      NewVD->setType(T);
+      TypeSourceInfo *ConstTInfo = Context.CreateTypeSourceInfo(T);
+      ConstTInfo->getTypeLoc().getUnqualifiedLoc().initializeFullCopy(
+          TInfo->getTypeLoc().getUnqualifiedLoc());
+      NewVD->setTypeSourceInfo(ConstTInfo);
+    }
+  }
+  // HLSL Change End
 
   if (!NewVD->hasLocalStorage() && NewVD->hasAttr<BlocksAttr>()) {
     Diag(NewVD->getLocation(), diag::err_block_on_nonlocal);
