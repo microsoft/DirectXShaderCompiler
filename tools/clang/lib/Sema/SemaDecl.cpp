@@ -5698,6 +5698,15 @@ Sema::ActOnVariableDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   DeclSpec::SCS SCSpec = D.getDeclSpec().getStorageClassSpec();
   StorageClass SC = StorageClassSpecToVarDeclStorageClass(D.getDeclSpec());
 
+  // HLSL Change Begin - static data members need internal linkage for lowering.
+  if (getLangOpts().HLSL && SC == SC_None && DC->isRecord() &&
+      !CurContext->isRecord() && Previous.isSingleResult()) {
+    if (const VarDecl *PrevVD = dyn_cast<VarDecl>(Previous.getFoundDecl()))
+      if (PrevVD->isStaticDataMember())
+        SC = SC_Static;
+  }
+  // HLSL Change End
+
   // dllimport globals without explicit storage class are treated as extern. We
   // have to change the storage class this early to get the right DeclContext.
   if (SC == SC_None && !DC->isRecord() &&
@@ -6464,6 +6473,22 @@ static bool IsDynamicHeapInitializer(const Expr *Init, bool &IsSampler) {
   return false;
 }
 
+// HLSL Change Begin
+// Apply implicit const like a declaration specifier, retaining typedef spelling
+// and placing the qualifier on the element of explicitly written array types.
+static QualType getHLSLImplicitConstType(ASTContext &Context, QualType T) {
+  if (const ConstantArrayType *AT = dyn_cast<ConstantArrayType>(T.getTypePtr()))
+    return Context.getConstantArrayType(
+        getHLSLImplicitConstType(Context, AT->getElementType()), AT->getSize(),
+        AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
+  if (const IncompleteArrayType *AT = dyn_cast<IncompleteArrayType>(T.getTypePtr()))
+    return Context.getIncompleteArrayType(
+        getHLSLImplicitConstType(Context, AT->getElementType()),
+        AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
+  return Context.getConstType(T);
+}
+// HLSL Change End
+
 void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   // If the decl is already known invalid, don't check it.
   if (NewVD->isInvalidDecl())
@@ -6580,6 +6605,40 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
       return;
     }
   }
+
+  // HLSL Change Begin
+  // Qualify each variable, not the shared declaration specifiers: a declaration
+  // group can also contain functions or definitions of static data members.
+  DeclContext *DC = NewVD->getDeclContext();
+  if (getLangOpts().HLSL && !T->isDependentType() &&
+      (DC->isFileContext() || isa<HLSLBufferDecl>(DC)) &&
+      NewVD->getStorageClass() != SC_Static &&
+      !NewVD->hasAttr<HLSLGroupSharedAttr>() &&
+      !(getLangOpts().EnableDX9CompatMode &&
+        getLangOpts().HLSLVersion <= hlsl::LangStd::v2016)) {
+    // Complete array elements and instantiated member classes as well as class
+    // template specializations before inspecting their fields.
+    QualType ElementType = Context.getBaseElementType(T);
+    if (RequireCompleteType(NewVD->getLocation(), ElementType,
+                            diag::err_typecheck_decl_incomplete_type)) {
+      NewVD->setInvalidDecl();
+      return;
+    }
+    if (const RecordType *RT = ElementType->getAs<RecordType>()) {
+      if (RT->getDecl()->isInvalidDecl()) {
+        NewVD->setInvalidDecl();
+        return;
+      }
+    }
+    if (!T.isConstQualified() && IsTypeNumeric(this, T)) {
+      T = getHLSLImplicitConstType(Context, T);
+      NewVD->setType(T);
+      TypeSourceInfo *ConstTInfo = Context.CreateTypeSourceInfo(T);
+      ConstTInfo->getTypeLoc().copy(TInfo->getTypeLoc());
+      NewVD->setTypeSourceInfo(ConstTInfo);
+    }
+  }
+  // HLSL Change End
 
   if (!NewVD->hasLocalStorage() && NewVD->hasAttr<BlocksAttr>()) {
     Diag(NewVD->getLocation(), diag::err_block_on_nonlocal);
