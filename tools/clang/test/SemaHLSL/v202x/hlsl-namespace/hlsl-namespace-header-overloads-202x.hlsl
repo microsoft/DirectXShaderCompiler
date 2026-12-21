@@ -60,6 +60,6 @@ float HeaderOverloadWithBuiltinMismatch() {
   return hlsl::TraceRay(1, 2, 3, 4, 5, 6, 7, 8).value;
 }
 
-float HeaderOverloadWithBuiltinPayloadMismatch(RayDesc ray) {
+float HeaderOverloadWithBuiltinPayloadMismatch(hlsl::RayDesc ray) {
   return hlsl::TraceRay(1, 2, 3, 4, 5, 6, ray, 8).value;
 }

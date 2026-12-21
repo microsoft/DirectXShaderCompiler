@@ -1,5 +1,6 @@
 // RUN: %dxc -T cs_6_0 -HV 202x -verify %s
 
+using namespace hlsl;
 
 void voidFunc() {}
 

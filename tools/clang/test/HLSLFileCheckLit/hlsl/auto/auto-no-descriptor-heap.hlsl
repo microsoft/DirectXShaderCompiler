@@ -1,5 +1,6 @@
 // RUN: %dxc -T ps_6_6 -HV 202x -verify %s
 
+using namespace hlsl;
 
 int someFunc() { return 7; }
 

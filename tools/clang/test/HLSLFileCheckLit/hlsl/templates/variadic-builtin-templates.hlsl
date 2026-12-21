@@ -2,6 +2,8 @@
 
 // Verify pack expansion into HLSL vector, matrix, and resource templates.
 
+using namespace hlsl;
+
 template <typename... Ts>
 struct Holder {
   StructuredBuffer<Ts...> Buf;

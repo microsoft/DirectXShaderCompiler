@@ -1,6 +1,6 @@
 // REQUIRES: dxil-1-10
-// RUN: %dxc -T cs_6_10 -HV 202x -E main %s | FileCheck %s
-// RUN: %dxc -T cs_6_10 -HV 202x -E main -fcgl %s | FileCheck %s --check-prefix=CHECK2
+// RUN: %dxc -T cs_6_10 %s | FileCheck %s
+// RUN: %dxc -T cs_6_10 -fcgl %s | FileCheck %s --check-prefix=CHECK2
 
 RWByteAddressBuffer outbuf;
 

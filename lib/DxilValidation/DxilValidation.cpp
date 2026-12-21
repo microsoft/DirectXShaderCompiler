@@ -585,6 +585,47 @@ void ValidateHandleArgsForInstruction(CallInst *CI, DXIL::OpCode Opcode,
   }
 }
 
+// Make sure the handle being annotated is not undef / zero-initializer and
+// comes directly from an operation that creates it, not from a phi or select
+// that merges handles.
+static void ValidateAnnotateHandleArg(CallInst *CI, DXIL::OpCode Opcode,
+                                      ValidationContext &ValCtx) {
+  Value *Handle = CI->getArgOperand(1);
+  if (isa<UndefValue>(Handle) || isa<ConstantAggregateZero>(Handle)) {
+    ValCtx.EmitInstrError(CI, ValidationRule::InstrNoReadingUninitialized);
+    return;
+  }
+
+  bool FromCreateHandle = false;
+  Instruction *HandleInst = dyn_cast<Instruction>(Handle);
+  if (HandleInst && OP::IsDxilOpFuncCallInst(HandleInst)) {
+    DXIL::OpCode HandleOpcode = OP::getOpCode(HandleInst);
+    switch (Opcode) {
+    case DXIL::OpCode::AnnotateHandle:
+      FromCreateHandle =
+          HandleOpcode == DXIL::OpCode::CreateHandleFromBinding ||
+          HandleOpcode == DXIL::OpCode::CreateHandleFromHeap ||
+          HandleOpcode == DXIL::OpCode::CreateHandleForLib;
+      break;
+    case DXIL::OpCode::AnnotateNodeHandle:
+      FromCreateHandle = HandleOpcode == DXIL::OpCode::CreateNodeOutputHandle ||
+                         HandleOpcode == DXIL::OpCode::IndexNodeHandle;
+      break;
+    case DXIL::OpCode::AnnotateNodeRecordHandle:
+      FromCreateHandle =
+          HandleOpcode == DXIL::OpCode::CreateNodeInputRecordHandle ||
+          HandleOpcode == DXIL::OpCode::AllocateNodeOutputRecords;
+      break;
+    default:
+      DXASSERT(false, "unexpected annotate handle opcode");
+      break;
+    }
+  }
+
+  if (!FromCreateHandle)
+    ValCtx.EmitInstrError(CI, ValidationRule::InstrHandleNotFromCreateHandle);
+}
+
 void ValidateHandleArgs(CallInst *CI, DXIL::OpCode Opcode,
                         ValidationContext &ValCtx) {
 
@@ -594,6 +635,8 @@ void ValidateHandleArgs(CallInst *CI, DXIL::OpCode Opcode,
   case DXIL::OpCode::AnnotateHandle:
   case DXIL::OpCode::AnnotateNodeHandle:
   case DXIL::OpCode::AnnotateNodeRecordHandle:
+    ValidateAnnotateHandleArg(CI, Opcode, ValCtx);
+    break;
   case DXIL::OpCode::CreateHandleForLib:
     // TODO: add custom validation for these intrinsics
     break;

@@ -1,5 +1,7 @@
 // RUN: %dxc -T lib_6_3 -HV 202x -verify %s
 
+using namespace hlsl;
+
 mutable int globalValue; // expected-error {{'mutable' can only be applied to member variables}}
 
 struct S {

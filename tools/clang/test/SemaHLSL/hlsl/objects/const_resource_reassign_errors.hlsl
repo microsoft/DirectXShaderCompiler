@@ -4,6 +4,8 @@
 // All built-in HLSL resource/handle types should reject assignment when
 // declared const, but their (const) instance methods must remain callable.
 
+using namespace hlsl;
+
 Texture2D<float4>     tex  : register(t0);
 Texture2D<float4>     tex2 : register(t1);
 SamplerState          samp : register(s0);

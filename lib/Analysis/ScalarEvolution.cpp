@@ -4687,6 +4687,20 @@ ScalarEvolution::getBackedgeTakenInfo(const Loop *L) {
 /// changed a loop in a way that may effect ScalarEvolution's ability to
 /// compute a trip count, or if the loop is deleted.
 void ScalarEvolution::forgetLoop(const Loop *L) {
+  // HLSL Change Begin
+  if (DVC) {
+    SmallVector<Value *, 16> ToForget(L->block_begin(), L->block_end());
+    for (BasicBlock *PredBB : predecessors(L->getHeader())) {
+      if (L->contains(PredBB))
+        continue;
+
+      if (TerminatorInst *Term = PredBB->getTerminator())
+        ToForget.push_back(Term);
+    }
+    DVC->ForgetValues(ToForget);
+  }
+  // HLSL Change End
+
   // Drop any stored trip count value.
   DenseMap<const Loop*, BackedgeTakenInfo>::iterator BTCPos =
     BackedgeTakenCounts.find(L);
@@ -4730,6 +4744,11 @@ void ScalarEvolution::forgetValue(Value *V) {
   Instruction *I = dyn_cast<Instruction>(V);
   if (!I) return;
 
+  // HLSL Change Begin
+  if (DVC)
+    DVC->ForgetValue(I);
+  // HLSL Change End
+
   // Drop information about expressions based on loop-header PHIs.
   SmallVector<Instruction *, 16> Worklist;
   Worklist.push_back(I);
@@ -4752,6 +4771,14 @@ void ScalarEvolution::forgetValue(Value *V) {
     PushDefUseChildren(I, Worklist);
   }
 }
+
+// HLSL Change Begin
+void ScalarEvolution::forgetLoopDispositions(const Loop *L) {
+  LoopDispositions.clear();
+  if (DVC)
+    DVC->ResetAll();
+}
+// HLSL Change End
 
 /// getExact - Get the exact loop backedge taken count considering all loop
 /// exits. A computable result can only be return for loops with a single exit.
@@ -5640,10 +5667,13 @@ const SCEV *ScalarEvolution::ComputeExitCountExhaustively(const Loop *L,
   // PHINode *PN = getConstantEvolvingPHI(Cond, L); // HLSL Change
   // HLSL Change begin
   // Loop passes preserve ScalarEvolution without preserving DxilValueCache, so
-  // use a private cache that only lives for this evaluation.
-  DxilValueCache DVC;
-  DVC.SetShouldSkipCallback(SkipFloatingPointValue);
-  PHINode *PN = getConstantEvolvingPHI(Cond, L, &DVC);
+  // maintain a private cache owned by ScalarEvolution and reset it whenever
+  // ScalarEvolution is invalidated.
+  if (!DVC) {
+    DVC.reset(new DxilValueCache());
+    DVC->SetShouldSkipCallback(SkipFloatingPointValue);
+  }
+  PHINode *PN = getConstantEvolvingPHI(Cond, L, DVC.get());
   // HLSL Change end
   if (!PN) return getCouldNotCompute();
 
@@ -5669,7 +5699,7 @@ const SCEV *ScalarEvolution::ComputeExitCountExhaustively(const Loop *L,
     // If we don't have a constant, try getting a constant from the value cache.
     if (!StartCST)
       if (Constant *C =
-              DVC.GetConstValue(PHI->getIncomingValue(!SecondIsBackedge)))
+              DVC->GetConstValue(PHI->getIncomingValue(!SecondIsBackedge)))
         StartCST = C;
     // HLSL Change end
 
@@ -5688,7 +5718,7 @@ const SCEV *ScalarEvolution::ComputeExitCountExhaustively(const Loop *L,
     while (Worklist.size()) {
       Instruction *I = Worklist.pop_back_val();
 
-      if (Constant *C = DVC.GetConstValue(I)) {
+      if (Constant *C = DVC->GetConstValue(I)) {
         KnownInvariantOps.push_back({ I, C });
       } else if (CurrentIterVals.count(I)) {
         continue;
@@ -8222,6 +8252,8 @@ ScalarEvolution::ScalarEvolution()
   initializeScalarEvolutionPass(*PassRegistry::getPassRegistry());
 }
 
+ScalarEvolution::~ScalarEvolution() = default; // HLSL Change
+
 bool ScalarEvolution::runOnFunction(Function &F) {
   this->F = &F;
   AC = &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
@@ -8260,6 +8292,10 @@ void ScalarEvolution::releaseMemory() {
   SignedRanges.clear();
   UniqueSCEVs.clear();
   SCEVAllocator.Reset();
+  // HLSL Change Begin
+  if (DVC)
+    DVC->ResetAll();
+  // HLSL Change End
 }
 
 void ScalarEvolution::getAnalysisUsage(AnalysisUsage &AU) const {

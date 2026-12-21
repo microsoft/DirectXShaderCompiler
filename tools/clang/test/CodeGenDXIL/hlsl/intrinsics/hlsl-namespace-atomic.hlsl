@@ -1,6 +1,6 @@
 // RUN: %dxc -T cs_6_6 -HV 202x %s | FileCheck %s
 
-RWBuffer<uint> output;
+hlsl::RWBuffer<uint> output;
 groupshared uint sharedValue;
 
 [numthreads(1, 1, 1)]
