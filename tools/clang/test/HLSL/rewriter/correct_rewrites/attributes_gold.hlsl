@@ -77,7 +77,7 @@ HSFoo HSMain(InputPatch<HSFoo, 16> p, uint i : SV_OutputControlPointID, uint Pat
 }
 
 
-float4 const cp4[2];
+const float4 cp4[2];
 const int4 i4;
 const float4 cp5;
 const float4x4 m4;

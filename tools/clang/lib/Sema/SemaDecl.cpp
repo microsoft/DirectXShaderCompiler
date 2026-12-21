@@ -6473,6 +6473,22 @@ static bool IsDynamicHeapInitializer(const Expr *Init, bool &IsSampler) {
   return false;
 }
 
+// HLSL Change Begin
+// Apply implicit const like a declaration specifier, retaining typedef spelling
+// and placing the qualifier on the element of explicitly written array types.
+static QualType getHLSLImplicitConstType(ASTContext &Context, QualType T) {
+  if (const ConstantArrayType *AT = dyn_cast<ConstantArrayType>(T.getTypePtr()))
+    return Context.getConstantArrayType(
+        getHLSLImplicitConstType(Context, AT->getElementType()), AT->getSize(),
+        AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
+  if (const IncompleteArrayType *AT = dyn_cast<IncompleteArrayType>(T.getTypePtr()))
+    return Context.getIncompleteArrayType(
+        getHLSLImplicitConstType(Context, AT->getElementType()),
+        AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
+  return Context.getConstType(T);
+}
+// HLSL Change End
+
 void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   // If the decl is already known invalid, don't check it.
   if (NewVD->isInvalidDecl())
@@ -6615,11 +6631,10 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
       }
     }
     if (!T.isConstQualified() && IsTypeNumeric(this, T)) {
-      T = Context.getConstType(T);
+      T = getHLSLImplicitConstType(Context, T);
       NewVD->setType(T);
       TypeSourceInfo *ConstTInfo = Context.CreateTypeSourceInfo(T);
-      ConstTInfo->getTypeLoc().getUnqualifiedLoc().initializeFullCopy(
-          TInfo->getTypeLoc().getUnqualifiedLoc());
+      ConstTInfo->getTypeLoc().copy(TInfo->getTypeLoc());
       NewVD->setTypeSourceInfo(ConstTInfo);
     }
   }
