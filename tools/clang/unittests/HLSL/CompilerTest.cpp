@@ -217,6 +217,14 @@ public:
   }
   TEST_METHOD(CompileWithEncodeFlagTestSource)
 
+#if defined(_WIN32) && defined(ENABLE_SPIRV_CODEGEN)
+  BEGIN_TEST_METHOD(SpirvValidationReleasesCompilerAllocations)
+  // Exercise the first validation in a fresh process, before any other
+  // compile can initialize the validator's static tables.
+  TEST_METHOD_PROPERTY(L"IsolationLevel", L"Method")
+  END_TEST_METHOD()
+#endif
+
 #if _ITERATOR_DEBUG_LEVEL == 0
   // CompileWhenNoMemThenOOM can properly detect leaks only when debug iterators
   // are disabled
@@ -3937,6 +3945,31 @@ public:
     }
   }
 };
+
+#if defined(_WIN32) && defined(ENABLE_SPIRV_CODEGEN)
+TEST_F(CompilerTest, SpirvValidationReleasesCompilerAllocations) {
+  InstrumentedHeapMalloc allocator;
+  allocator.ResetHeap();
+  {
+    CComPtr<IDxcCompiler> compiler;
+    VERIFY_SUCCEEDED(
+        m_dllSupport.CreateInstance2(&allocator, CLSID_DxcCompiler, &compiler));
+    CComPtr<IDxcBlobEncoding> source;
+    CreateBlobFromText(EmptyCompute, &source);
+    CComPtr<IDxcOperationResult> result;
+    // Debug instructions exercise both type-operand tables in SPIRV-Tools.
+    LPCWSTR args[] = {L"-spirv", L"-Zi"};
+    VERIFY_SUCCEEDED(compiler->Compile(source, L"source.hlsl", L"main",
+                                       L"cs_6_0", args, _countof(args), nullptr,
+                                       0, nullptr, &result));
+    VerifyOperationSucceeded(result);
+  }
+  // Nothing allocated by the compiler may survive until DLL unload.
+  VERIFY_IS_TRUE(allocator.GetAllocCount() > 0);
+  VERIFY_ARE_EQUAL(0UL, allocator.GetSize());
+  VERIFY_ARE_EQUAL(0UL, allocator.GetRefCount());
+}
+#endif
 
 #if _ITERATOR_DEBUG_LEVEL == 0
 // CompileWhenNoMemThenOOM can properly detect leaks only when debug iterators
