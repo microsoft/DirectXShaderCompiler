@@ -223,6 +223,7 @@ public:
   // compile can initialize the validator's static tables.
   TEST_METHOD_PROPERTY(L"IsolationLevel", L"Method")
   END_TEST_METHOD()
+  TEST_METHOD(SpirvValidationDiagnosticsWithCustomAllocator)
 #endif
 
 #if _ITERATOR_DEBUG_LEVEL == 0
@@ -3966,6 +3967,39 @@ TEST_F(CompilerTest, SpirvValidationReleasesCompilerAllocations) {
   }
   // Nothing allocated by the compiler may survive until DLL unload.
   VERIFY_IS_TRUE(allocator.GetAllocCount() > 0);
+  VERIFY_ARE_EQUAL(0UL, allocator.GetSize());
+  VERIFY_ARE_EQUAL(0UL, allocator.GetRefCount());
+}
+
+TEST_F(CompilerTest, SpirvValidationDiagnosticsWithCustomAllocator) {
+  InstrumentedHeapMalloc allocator;
+  allocator.ResetHeap();
+  {
+    CComPtr<IDxcCompiler> compiler;
+    VERIFY_SUCCEEDED(
+        m_dllSupport.CreateInstance2(&allocator, CLSID_DxcCompiler, &compiler));
+    // Keep the derivative in a branch so it reaches SPIR-V validation
+    // instead of being rejected by the HLSL front end.
+    CComPtr<IDxcBlobEncoding> source;
+    CreateBlobFromText(R"(
+      float4 main(float4 pos : POSITION) : SV_Position {
+        float4 result = pos;
+        if (true)
+          result += ddx(pos);
+        return result;
+      })",
+                       &source);
+    LPCWSTR args[] = {L"-spirv", L"-fspv-target-env=vulkan1.3"};
+    CComPtr<IDxcOperationResult> result;
+    VERIFY_SUCCEEDED(compiler->Compile(source, L"source.hlsl", L"main",
+                                       L"vs_6_0", args, _countof(args), nullptr,
+                                       0, nullptr, &result));
+    const std::string errors = VerifyOperationFailed(result);
+    VERIFY_ARE_NOT_EQUAL(string::npos,
+                         errors.find("generated SPIR-V is invalid"));
+    VERIFY_ARE_NOT_EQUAL(string::npos,
+                         errors.find("Derivative instructions require"));
+  }
   VERIFY_ARE_EQUAL(0UL, allocator.GetSize());
   VERIFY_ARE_EQUAL(0UL, allocator.GetRefCount());
 }
