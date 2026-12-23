@@ -908,7 +908,16 @@ public:
   /// the given target at the given source location.
   inline void requireExtension(llvm::StringRef extension, SourceLocation);
 
+  /// Routines for collecting the members of a struct, cbuffer or $Globals
+  bool shouldSkipInStructLayout(const Decl *decl);
+
+  llvm::SmallVector<const Decl *, 4>
+  collectDeclsInDeclContext(const DeclContext *declContext);
+
 private:
+  void collectDeclsInField(const Decl *field,
+                           llvm::SmallVector<const Decl *, 4> *decls);
+
   /// \brief If not added already, adds an OpExtInstImport (import of extended
   /// instruction set) for the given instruction set. Returns the imported
   /// instruction set.
@@ -1030,16 +1039,6 @@ private:
   /// Mapping of a temporary stage parameter variable to real stage input
   /// variables, only when the declaration has attribute `nointerpolation`
   llvm::DenseMap<SpirvInstruction *, SpirvInstruction *> perVertexInputVarMap;
-
-public:
-  /// Routines for creating Globals
-  bool shouldSkipInStructLayout(const Decl *decl);
-
-  void collectDeclsInField(const Decl *field,
-                           llvm::SmallVector<const Decl *, 4> *decls);
-
-  llvm::SmallVector<const Decl *, 4>
-  collectDeclsInDeclContext(const DeclContext *declContext);
 };
 
 void SpirvBuilder::requireCapability(spv::Capability cap, SourceLocation loc) {

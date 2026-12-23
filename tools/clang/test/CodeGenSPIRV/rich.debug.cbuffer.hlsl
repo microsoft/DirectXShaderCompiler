@@ -19,6 +19,16 @@ cbuffer AnotherCBuffer : register(b2) {
     float4 n;  // Size: 128, Offset: [128 - 256]
 }
 
+// Members left out of the layout must not shift the source lines of the rest.
+cbuffer SkipCBuffer : register(b3) {
+    static const float skipped = 1;
+    Texture2D tex;
+    float live;
+};
+// RUN: %dxc -T vs_6_0 -E main -fspv-debug=vulkan -fcgl  %s -spirv | FileCheck %s --check-prefix=SKIP
+// SKIP: [[live:%[0-9]+]] = OpString "live"
+// SKIP: DebugTypeMember [[live]] {{%[0-9]+}} {{%[0-9]+}} %uint_26 %uint_11 %uint_0 %uint_32
+
 // CHECK: [[AnotherCBuffer:%[0-9]+]] = OpExtInst %void [[ext:%[0-9]+]] DebugTypeComposite {{%[0-9]+}} Structure {{%[0-9]+}} 17 9 {{%[0-9]+}} {{%[0-9]+}} %uint_256 FlagIsProtected|FlagIsPrivate [[m:%[0-9]+]] [[n:%[0-9]+]]
 // CHECK: [[n]] = OpExtInst %void [[ext]] DebugTypeMember {{%[0-9]+}} {{%[0-9]+}} {{%[0-9]+}} 19 12 [[AnotherCBuffer]] %uint_128 %uint_128
 // CHECK: [[m]] = OpExtInst %void [[ext]] DebugTypeMember {{%[0-9]+}} {{%[0-9]+}} {{%[0-9]+}} 18 12 [[AnotherCBuffer]] %uint_0 %uint_96
@@ -39,5 +49,5 @@ cbuffer AnotherCBuffer : register(b2) {
 // CHECK: {{%[0-9]+}} = OpExtInst %void [[ext]] DebugGlobalVariable {{%[0-9]+}} {{%[0-9]+}} {{%[0-9]+}} 8 9 {{%[0-9]+}} {{%[0-9]+}} %MyCbuffer
 
 float  main() : A {
-  return t[0] + m[0];
+  return t[0] + m[0] + live;
 }

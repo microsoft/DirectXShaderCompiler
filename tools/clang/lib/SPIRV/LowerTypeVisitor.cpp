@@ -319,8 +319,8 @@ const SpirvType *LowerTypeVisitor::lowerType(const SpirvType *type,
     assert(isa<ImageType>(imageSpirvType));
     return spvContext.getSampledImageType(cast<ImageType>(imageSpirvType));
   } else if (const auto *hybridStruct = dyn_cast<HybridStructType>(type)) {
-    // Reuse prior lowering of this HybridStructType object under the same
-    // layout rule if one exists
+    // Reuse a prior lowering of this HybridStructType under the same layout
+    // rule, so that populateLayoutInformation and its diagnostics run once.
     if (const StructType *cached =
             spvContext.getLoweredStructType(hybridStruct, rule))
       return cached;

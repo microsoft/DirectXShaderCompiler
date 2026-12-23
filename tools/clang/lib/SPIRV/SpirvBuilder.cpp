@@ -2351,6 +2351,13 @@ void SpirvBuilder::collectDeclsInField(
     return;
   }
 
+  // Static variables are not part of the struct from a layout perspective,
+  // and resource variables get their own OpVariable.
+  if (const auto *varDecl = dyn_cast<VarDecl>(field))
+    if (varDecl->getStorageClass() == StorageClass::SC_Static ||
+        isResourceType(varDecl->getType()))
+      return;
+
   decls->push_back(field);
 }
 

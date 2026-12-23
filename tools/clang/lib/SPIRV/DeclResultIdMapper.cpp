@@ -1175,7 +1175,6 @@ SpirvVariable *DeclResultIdMapper::createExternVar(const VarDecl *var) {
 
 SpirvVariable *DeclResultIdMapper::createExternVar(const VarDecl *var,
                                                    QualType type) {
-  const auto name = var->getName();
   const bool isGroupShared = var->hasAttr<HLSLGroupSharedAttr>();
   const bool hasInlineSpirvSC = var->hasAttr<VKStorageClassExtAttr>();
   const bool isACSBuffer =
@@ -1207,10 +1206,7 @@ SpirvVariable *DeclResultIdMapper::createExternVar(const VarDecl *var,
       createGlobalsCBuffer(var);
 
     auto *varInstr = astDecls[var].instr;
-    if (varInstr)
-      return cast<SpirvVariable>(varInstr);
-
-    return nullptr;
+    return varInstr ? cast<SpirvVariable>(varInstr) : nullptr;
   }
 
   if (isResourceOnlyStructure(type)) {
@@ -1238,6 +1234,7 @@ SpirvVariable *DeclResultIdMapper::createExternVar(const VarDecl *var,
     needsFlatteningCompositeResources = true;
   }
 
+  const auto name = var->getName();
   SpirvVariable *varInstr = spvBuilder.addModuleVar(
       type, storageClass, var->hasAttr<HLSLPreciseAttr>(),
       var->hasAttr<HLSLNoInterpolationAttr>(), name, llvm::None, loc);
@@ -1387,18 +1384,6 @@ SpirvVariable *DeclResultIdMapper::createStructOrStructArrayVarOfExplicitLayout(
     assert(isa<VarDecl>(subDecl) || isa<FieldDecl>(subDecl));
     const auto *declDecl = cast<DeclaratorDecl>(subDecl);
     auto varType = declDecl->getType();
-    if (const auto *fieldVar = dyn_cast<VarDecl>(subDecl)) {
-
-      // Static variables are not part of the struct from a layout perspective.
-      // Thus, they should not be listed in the struct fields.
-      if (isStaticBufferDecl(fieldVar)) {
-        continue;
-      }
-
-      if (isResourceType(varType)) {
-        continue;
-      }
-    }
 
     // In case 'register(c#)' annotation is placed on a global variable.
     const hlsl::RegisterAssignment *registerC =
@@ -1670,8 +1655,8 @@ DeclResultIdMapper::createShaderRecordBuffer(const HLSLBufferDecl *decl,
     if (spvBuilder.shouldSkipInStructLayout(subDecl))
       continue;
 
-    // If subDecl is a variable with resource type, we already added a separate
-    // OpVariable for it in createStructOrStructArrayVarOfExplicitLayout().
+    // Resource-type variables are not struct members;
+    // SpirvBuilder::collectDeclsInField() leaves them out of the struct.
     const auto *varDecl = cast<VarDecl>(subDecl);
     if (isResourceType(varDecl->getType()))
       continue;
@@ -1716,9 +1701,8 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
         return;
       }
 
-      // If subDecl is a variable with resource type, we already added a
-      // separate OpVariable for it in
-      // createStructOrStructArrayVarOfExplicitLayout().
+      // Resource-type variables are not struct members;
+      // SpirvBuilder::collectDeclsInField() leaves them out of the struct.
       if (isResourceType(varDecl->getType()))
         continue;
 
@@ -1743,8 +1727,7 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
   const SpirvType *typeToRegister = globals->getResultType();
   if (const auto *ptrType = dyn_cast<SpirvPointerType>(typeToRegister))
     typeToRegister = ptrType->getPointeeType();
-  spvContext.registerStructDeclForSpirvType(typeToRegister,
-                                            var->getTranslationUnitDecl());
+  spvContext.registerStructDeclForSpirvType(typeToRegister, context);
   createDebugGlobalVariable(globals, QualType(), var->getLocation(),
                             "$Globals");
 }
