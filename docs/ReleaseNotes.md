@@ -39,6 +39,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### SPIR-V
 
+- Fixed possible heap corruption when unloading `dxcompiler.dll` on Windows
+  after validating SPIR-V with a custom allocator passed to `DxcCreateInstance2`.
 - Fixed incorrect `msad4` results by shifting source bytes right instead of
   left when forming source windows.
 - Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL

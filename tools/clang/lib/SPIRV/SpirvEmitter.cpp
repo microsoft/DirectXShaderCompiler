@@ -20,6 +20,7 @@
 #include "RawBufferMethods.h"
 #include "dxc/DXIL/DxilConstants.h"
 #include "dxc/HlslIntrinsicOp.h"
+#include "dxc/Support/Global.h"
 #include "spirv-tools/optimizer.hpp"
 #include "clang/AST/HlslTypes.h"
 #include "clang/AST/ParentMap.h"
@@ -17767,12 +17768,20 @@ SpirvEmitter::processSpvIntrinsicTypeDef(const CallExpr *expr) {
 
 bool SpirvEmitter::spirvToolsValidate(std::vector<uint32_t> *mod,
                                       std::string *messages) {
+  // SPIRV-Tools lazily initializes static opcode tables during validation.
+  // Their destructors run at module unload, long after the caller's IMalloc
+  // may have been released. Use DXC's default allocator for this scope.
+  IMalloc *callerMalloc = DxcGetThreadMallocNoRef();
+  DxcThreadMalloc validatorMalloc(nullptr);
   spvtools::SpirvTools tools(featureManager.getTargetEnv());
 
   tools.SetMessageConsumer(
-      [messages](spv_message_level_t /*level*/, const char * /*source*/,
-                 const spv_position_t & /*position*/,
-                 const char *message) { *messages += message; });
+      [messages, callerMalloc](spv_message_level_t, const char *,
+                               const spv_position_t &, const char *message) {
+        // The caller owns the string and destroys it after validation.
+        DxcThreadMalloc messageMalloc(callerMalloc);
+        *messages += message;
+      });
 
   spvtools::ValidatorOptions options;
   options.SetBeforeHlslLegalization(beforeHlslLegalization);
