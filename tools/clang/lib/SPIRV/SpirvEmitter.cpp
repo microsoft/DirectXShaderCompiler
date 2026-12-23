@@ -1690,8 +1690,8 @@ void SpirvEmitter::doFunctionDecl(const FunctionDecl *decl) {
     // emitted as a body-less prototype with Import linkage. The Import
     // decoration itself is added by getOrRegisterFn().
     const FunctionDecl *defn = nullptr;
-    if (isLibProfile && spirvOptions.allowImport &&
-        !decl->isImplicit() && !decl->isDefined(defn)) {
+    if (isLibProfile && spirvOptions.allowImport && !decl->isImplicit() &&
+        !decl->isDefined(defn)) {
       emitImportFunctionPrototype(decl);
       return;
     }

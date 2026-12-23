@@ -4481,6 +4481,12 @@ codegen for Vulkan:
 - ``-fvk-stage-io-order={alpha|decl}``: Assigns the stage input/output variable
   location number according to alphabetical order or declaration order. See
   `HLSL semantic and Vulkan Location`_ for more details.
+- ``-fspv-allow-import``: Allows calls to functions defined in another module
+  when compiling a ``lib_*`` profile. DXC emits declarations with ``Import``
+  linkage for unresolved calls. Use ``-fspv-target-env=universal1.5`` to
+  compile the library. This option skips SPIRV-Tools legalization and
+  optimization. Link the module with matching exports before running those
+  passes and validating the result for Vulkan.
 - ``-fspv-reflect``: Emits additional SPIR-V instructions to aid reflection.
 - ``-fspv-debug=<category>``: Controls what category of debug information
   should be emitted. Accepted values are ``file``, ``source``, ``line``, and
