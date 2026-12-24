@@ -1296,7 +1296,7 @@ SpirvDebugTypeComposite::SpirvDebugTypeComposite(
     llvm::StringRef linkageName_, uint32_t flags_, uint32_t tag_)
     : SpirvDebugType(IK_DebugTypeComposite, /*opcode*/ 10u), source(source_),
       line(line_), column(column_), parent(parent_), linkageName(linkageName_),
-      debugFlags(flags_), tag(tag_), debugNone(nullptr) {
+      sizeInBits(0), debugFlags(flags_), tag(tag_), debugNone(nullptr) {
   debugName = name;
 }
 

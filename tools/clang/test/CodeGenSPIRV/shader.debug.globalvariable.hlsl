@@ -1,0 +1,26 @@
+// RUN: %dxc -T ps_6_0 -E main -fspv-debug=vulkan -fcgl %s -spirv | FileCheck %s --implicit-check-not=DebugGlobalVariable
+// RUN: %dxc -T ps_6_0 -E main -fspv-debug=vulkan -fvk-use-dx-layout -fcgl %s -spirv | FileCheck %s --implicit-check-not=DebugGlobalVariable
+// RUN: %dxc -T ps_6_0 -E main -fspv-debug=rich %s -spirv | FileCheck %s --check-prefix=RICH --implicit-check-not=DebugGlobalVariable
+
+// CHECK:          [[set:%[0-9]+]] = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"
+// CHECK:   [[float_name:%[0-9]+]] = OpString "float"
+// CHECK:      [[a_name:%[0-9]+]] = OpString "a"
+// CHECK:      [[b_name:%[0-9]+]] = OpString "b"
+// CHECK: [[globals_type_name:%[0-9]+]] = OpString "type.$Globals"
+// CHECK:     [[globals_name:%[0-9]+]] = OpString "$Globals"
+// CHECK:        [[float_dbg:%[0-9]+]] = OpExtInst %void [[set]] DebugTypeBasic [[float_name]] %uint_32 %uint_3 %uint_0
+// CHECK:         [[a_member:%[0-9]+]] = OpExtInst %void [[set]] DebugTypeMember [[a_name]] [[float_dbg]] {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} %uint_0 %uint_32 %uint_3
+// CHECK:         [[b_member:%[0-9]+]] = OpExtInst %void [[set]] DebugTypeMember [[b_name]] [[float_dbg]] {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} %uint_32 %uint_32 %uint_3
+// CHECK:    [[globals_dbg:%[0-9]+]] = OpExtInst %void [[set]] DebugTypeComposite [[globals_type_name]] %uint_1 {{%[0-9]+}} %uint_1 %uint_1 {{%[0-9]+}} [[globals_type_name]] %uint_64 %uint_3 [[a_member]] [[b_member]]
+// CHECK: {{%[0-9]+}} = OpExtInst %void [[set]] DebugGlobalVariable [[globals_name]] [[globals_dbg]] {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} {{%[0-9A-Za-z_\.]+}} [[globals_name]] %_Globals %uint_8
+
+// OpenCL.DebugInfo.100 cannot describe $Globals without forward references,
+// so no DebugGlobalVariable is emitted for it and the module validates.
+// RICH: OpExtInstImport "OpenCL.DebugInfo.100"
+
+uniform float a;
+uniform float b;
+
+float4 main(float4 color : COLOR) : SV_TARGET {
+  return color + (a + b).xxxx;
+}

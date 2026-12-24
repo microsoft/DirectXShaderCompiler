@@ -319,12 +319,18 @@ const SpirvType *LowerTypeVisitor::lowerType(const SpirvType *type,
     assert(isa<ImageType>(imageSpirvType));
     return spvContext.getSampledImageType(cast<ImageType>(imageSpirvType));
   } else if (const auto *hybridStruct = dyn_cast<HybridStructType>(type)) {
+    // Reuse a prior lowering of this HybridStructType under the same layout
+    // rule, so that populateLayoutInformation and its diagnostics run once.
+    if (const StructType *cached =
+            spvContext.getLoweredStructType(hybridStruct, rule))
+      return cached;
     // lower all fields of the struct.
     auto loweredFields =
         populateLayoutInformation(hybridStruct->getFields(), rule);
     const StructType *structType = spvContext.getStructType(
         loweredFields, hybridStruct->getStructName(),
         hybridStruct->isReadOnly(), hybridStruct->getInterfaceType());
+    spvContext.registerLoweredStructType(hybridStruct, rule, structType);
     if (const auto *decl = spvContext.getStructDeclForSpirvType(type))
       spvContext.registerStructDeclForSpirvType(structType, decl);
     return structType;

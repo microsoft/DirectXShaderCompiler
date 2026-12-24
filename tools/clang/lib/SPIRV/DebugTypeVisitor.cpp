@@ -7,6 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include <algorithm>
 #include <sstream>
 
 #include "DebugTypeVisitor.h"
@@ -29,6 +30,22 @@ void addTemplateTypeAndItsParamsToModule(SpirvModule *module,
   module->addDebugInfo(tempType);
 }
 
+namespace {
+// Returns the innermost element or pointee type of arrays and pointers.
+const SpirvType *stripArraysAndPointers(const SpirvType *type) {
+  while (true) {
+    if (const auto *arrType = dyn_cast<ArrayType>(type))
+      type = arrType->getElementType();
+    else if (const auto *rtArrType = dyn_cast<RuntimeArrayType>(type))
+      type = rtArrType->getElementType();
+    else if (const auto *ptrType = dyn_cast<SpirvPointerType>(type))
+      type = ptrType->getPointeeType();
+    else
+      return type;
+  }
+}
+} // namespace
+
 void DebugTypeVisitor::setDefaultDebugInfo(SpirvDebugInstruction *instr) {
   instr->setAstResultType(astContext.VoidTy);
   instr->setResultType(context.getVoidType());
@@ -42,6 +59,28 @@ SpirvDebugInfoNone *DebugTypeVisitor::getDebugInfoNone() {
   return debugNone;
 }
 
+RichDebugInfo *
+DebugTypeVisitor::getOrCreateRichDebugInfo(const SourceLocation &loc) {
+  auto &debugInfoMap = spvContext.getDebugInfo();
+  const char *file =
+      astContext.getSourceManager().getPresumedLoc(loc).getFilename();
+  if (!file)
+    return &debugInfoMap.begin()->second;
+
+  const auto it = debugInfoMap.find(file);
+  if (it != debugInfoMap.end())
+    return &it->second;
+
+  auto *dbgSrc = spvBuilder.createDebugSource(file);
+  setDefaultDebugInfo(dbgSrc);
+
+  auto *dbgCompUnit = spvBuilder.getModule()->getDebugCompilationUnit();
+  setDefaultDebugInfo(dbgCompUnit);
+
+  return &debugInfoMap.insert({file, RichDebugInfo(dbgSrc, dbgCompUnit)})
+              .first->second;
+}
+
 SpirvDebugTypeComposite *DebugTypeVisitor::createDebugTypeComposite(
     const SpirvType *type, const SourceLocation &loc, uint32_t tag) {
   const auto &sm = astContext.getSourceManager();
@@ -52,23 +91,7 @@ SpirvDebugTypeComposite *DebugTypeVisitor::createDebugTypeComposite(
   // TODO: Update linkageName using astContext.createMangleContext().
   std::string name = type->getName();
 
-  RichDebugInfo *debugInfo = &spvContext.getDebugInfo().begin()->second;
-  const char *file = sm.getPresumedLoc(loc).getFilename();
-  if (file) {
-    auto &debugInfoMap = spvContext.getDebugInfo();
-    auto it = debugInfoMap.find(file);
-    if (it != debugInfoMap.end()) {
-      debugInfo = &it->second;
-    } else {
-      auto *dbgSrc = spvBuilder.createDebugSource(file);
-      setDefaultDebugInfo(dbgSrc);
-      auto dbgCompUnit = spvBuilder.getModule()->getDebugCompilationUnit();
-      setDefaultDebugInfo(dbgCompUnit);
-      debugInfo =
-          &debugInfoMap.insert({file, RichDebugInfo(dbgSrc, dbgCompUnit)})
-               .first->second;
-    }
-  }
+  RichDebugInfo *debugInfo = getOrCreateRichDebugInfo(loc);
   return spvContext.getDebugTypeComposite(
       type, name, debugInfo->source, line, column,
       /* parent */ debugInfo->compilationUnit, linkageName, 3u, tag);
@@ -88,8 +111,29 @@ void DebugTypeVisitor::addDebugTypeForMemberVariables(
       continue;
     }
 
-    // Lower this member's debug type.
-    auto *memberDebugType = lowerToDebugType(field.type);
+    const SourceLocation loc = location();
+
+    // Lower this member's debug type. A type that has no debug type, such as
+    // vk::SpirvType, a forward pointer, or an array of or pointer to them, is
+    // described as an opaque type, so that the members keep the indexes of the
+    // SPIR-V struct.
+    SpirvDebugType *memberDebugType = nullptr;
+    const SpirvType *innermostType = stripArraysAndPointers(field.type);
+    const auto *fwdPtrType = dyn_cast<ForwardPointerType>(innermostType);
+    if (fwdPtrType || isa<SpirvIntrinsicType>(innermostType)) {
+      auto *opaqueType =
+          createDebugTypeComposite(field.type, loc, /*struct*/ 1);
+      // A forward pointer is named after the vk::BufferPointer type it stands
+      // for.
+      opaqueType->setDebugName(fwdPtrType
+                                   ? fwdPtrType->getPointeeType().getAsString()
+                                   : innermostType->getName());
+      opaqueType->markAsOpaqueType(getDebugInfoNone());
+      setDefaultDebugInfo(opaqueType);
+      memberDebugType = opaqueType;
+    } else {
+      memberDebugType = lowerToDebugType(field.type);
+    }
 
     // TODO: We are currently in the discussion about how to handle
     // a variable type with unknown physical layout. Add proper flags
@@ -104,22 +148,23 @@ void DebugTypeVisitor::addDebugTypeForMemberVariables(
                               ? *field.sizeInBytes * 8
                               : memberDebugType->getSizeInBits();
 
-    const SourceLocation loc = location();
     uint32_t line = sm.getPresumedLineNumber(loc);
     uint32_t column = sm.getPresumedColumnNumber(loc);
+    const auto *debugInfo = getOrCreateRichDebugInfo(loc);
 
     // TODO: Replace 2u and 3u with valid flags when debug info extension is
     // placed in SPIRV-Header.
     auto *debugInstr = spvContext.getDebugTypeMember(
-        field.name, memberDebugType, debugTypeComposite->getSource(), line,
-        column, debugTypeComposite,
+        field.name, memberDebugType, debugInfo->source, line, column,
+        debugTypeComposite,
         /* flags */ 3u, offsetInBits, sizeInBits, /* value */ nullptr);
     assert(debugInstr);
 
     setDefaultDebugInfo(debugInstr);
     members.push_back(debugInstr);
 
-    compositeSizeInBits = offsetInBits + sizeInBits;
+    compositeSizeInBits =
+        std::max(compositeSizeInBits, offsetInBits + sizeInBits);
   }
   debugTypeComposite->setMembers(members);
   debugTypeComposite->setSizeInBits(compositeSizeInBits);
@@ -144,15 +189,16 @@ void DebugTypeVisitor::lowerDebugTypeMembers(
           return location;
         },
         numBases);
-  } else if (const auto *hlslBufferDecl = dyn_cast<HLSLBufferDecl>(decl)) {
-    auto subDeclIter = hlslBufferDecl->decls_begin();
-    auto subDeclEnd = hlslBufferDecl->decls_end();
+  } else if (isa<HLSLBufferDecl>(decl) || isa<TranslationUnitDecl>(decl)) {
+    const auto decls = spvBuilder.collectDeclsInDeclContext(decl);
+    auto subDeclIter = decls.begin();
+    auto subDeclEnd = decls.end();
     addDebugTypeForMemberVariables(
         debugTypeComposite, type,
         [&subDeclIter, &subDeclEnd]() {
           assert(subDeclIter != subDeclEnd);
           (void)subDeclEnd;
-          auto location = subDeclIter->getLocation();
+          auto location = (*subDeclIter)->getLocation();
           ++subDeclIter;
           return location;
         },
@@ -160,6 +206,10 @@ void DebugTypeVisitor::lowerDebugTypeMembers(
   } else {
     assert(false && "Uknown DeclContext for DebugTypeMember generation");
   }
+
+  // Functions declared at global scope are not members of $Globals.
+  if (isa<TranslationUnitDecl>(decl))
+    return;
 
   // Note:
   //    Generating forward references is possible for non-semantic debug info,
@@ -241,8 +291,13 @@ DebugTypeVisitor::lowerToDebugTypeComposite(const SpirvType *type) {
       assert(!"DebugTypeComposite must be a struct, class, or union.");
   }
   SourceLocation loc = {};
-  if (const auto *declDecl = dyn_cast<Decl>(decl))
+  if (isa<TranslationUnitDecl>(decl)) {
+    // $Globals has no declaration; attribute it to the main source file.
+    const auto &sm = astContext.getSourceManager();
+    loc = sm.getLocForStartOfFile(sm.getMainFileID());
+  } else if (const auto *declDecl = dyn_cast<Decl>(decl)) {
     loc = declDecl->getLocation();
+  }
   auto *debugTypeComposite = createDebugTypeComposite(type, loc, tag);
   setDefaultDebugInfo(debugTypeComposite);
 

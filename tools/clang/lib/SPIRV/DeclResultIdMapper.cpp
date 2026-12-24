@@ -307,94 +307,6 @@ bool isStaticBufferDecl(const Decl *decl) {
   return varDecl && varDecl->getStorageClass() == StorageClass::SC_Static;
 }
 
-bool shouldSkipInStructLayout(const Decl *decl) {
-  // Ignore implicit generated struct declarations/constructors/destructors
-  if (decl->isImplicit())
-    return true;
-  // Ignore embedded type decls
-  if (isa<TypeDecl>(decl))
-    return true;
-  // Ignore embeded function decls
-  if (isa<FunctionDecl>(decl))
-    return true;
-  // Ignore empty decls
-  if (isa<EmptyDecl>(decl))
-    return true;
-
-  // For the $Globals cbuffer, we only care about externally-visible
-  // non-resource-type variables. The rest should be filtered out.
-
-  const auto *declContext = decl->getDeclContext();
-
-  // $Globals' "struct" is the TranslationUnit, so we should ignore resources
-  // in the TranslationUnit "struct" and its child namespaces.
-  if (declContext->isTranslationUnit() || declContext->isNamespace()) {
-
-    if (decl->hasAttr<VKConstantIdAttr>()) {
-      return true;
-    }
-
-    if (decl->hasAttr<VKPushConstantAttr>()) {
-      return true;
-    }
-
-    if (decl->hasAttr<VKStorageClassExtAttr>()) {
-      return true;
-    }
-
-    // External visibility
-    if (const auto *declDecl = dyn_cast<DeclaratorDecl>(decl))
-      if (!declDecl->hasExternalFormalLinkage())
-        return true;
-
-    // cbuffer/tbuffer
-    if (isa<HLSLBufferDecl>(decl))
-      return true;
-
-    // 'groupshared' variables should not be placed in $Globals cbuffer.
-    if (decl->hasAttr<HLSLGroupSharedAttr>())
-      return true;
-
-    // Other resource types
-    if (const auto *valueDecl = dyn_cast<ValueDecl>(decl)) {
-      const auto declType = valueDecl->getType();
-      if (isResourceType(declType) || isResourceOnlyStructure(declType))
-        return true;
-    }
-  }
-
-  return false;
-}
-
-void collectDeclsInField(const Decl *field,
-                         llvm::SmallVector<const Decl *, 4> *decls) {
-
-  // Case of nested namespaces.
-  if (const auto *nsDecl = dyn_cast<NamespaceDecl>(field)) {
-    for (const auto *decl : nsDecl->decls()) {
-      collectDeclsInField(decl, decls);
-    }
-  }
-
-  if (shouldSkipInStructLayout(field))
-    return;
-
-  if (!isa<DeclaratorDecl>(field)) {
-    return;
-  }
-
-  decls->push_back(field);
-}
-
-llvm::SmallVector<const Decl *, 4>
-collectDeclsInDeclContext(const DeclContext *declContext) {
-  llvm::SmallVector<const Decl *, 4> decls;
-  for (const auto *field : declContext->decls()) {
-    collectDeclsInField(field, &decls);
-  }
-  return decls;
-}
-
 /// \brief Returns true if the given decl is a boolean stage I/O variable.
 /// Returns false if the type is not boolean, or the decl is a built-in stage
 /// variable.
@@ -1462,7 +1374,7 @@ SpirvVariable *DeclResultIdMapper::createStructOrStructArrayVarOfExplicitLayout(
   const bool forShaderRecordEXT =
       usageKind == ContextUsageKind::ShaderRecordBufferKHR;
 
-  const auto &declGroup = collectDeclsInDeclContext(decl);
+  const auto &declGroup = spvBuilder.collectDeclsInDeclContext(decl);
 
   // Collect the type and name for each field
   llvm::SmallVector<HybridStructType::FieldInfo, 4> fields;
@@ -1472,18 +1384,6 @@ SpirvVariable *DeclResultIdMapper::createStructOrStructArrayVarOfExplicitLayout(
     assert(isa<VarDecl>(subDecl) || isa<FieldDecl>(subDecl));
     const auto *declDecl = cast<DeclaratorDecl>(subDecl);
     auto varType = declDecl->getType();
-    if (const auto *fieldVar = dyn_cast<VarDecl>(subDecl)) {
-
-      // Static variables are not part of the struct from a layout perspective.
-      // Thus, they should not be listed in the struct fields.
-      if (isStaticBufferDecl(fieldVar)) {
-        continue;
-      }
-
-      if (isResourceType(varType)) {
-        continue;
-      }
-    }
 
     // In case 'register(c#)' annotation is placed on a global variable.
     const hlsl::RegisterAssignment *registerC =
@@ -1576,7 +1476,7 @@ void DeclResultIdMapper::createCTBuffer(const HLSLBufferDecl *decl) {
 
   SmallVector<const VarDecl *, 4> variablesToDeclare;
   for (const auto *subDecl : decl->decls()) {
-    if (shouldSkipInStructLayout(subDecl))
+    if (spvBuilder.shouldSkipInStructLayout(subDecl))
       continue;
 
     const auto *varDecl = cast<VarDecl>(subDecl);
@@ -1752,11 +1652,11 @@ DeclResultIdMapper::createShaderRecordBuffer(const HLSLBufferDecl *decl,
   // OpAccessChain.
   int index = 0;
   for (const auto *subDecl : decl->decls()) {
-    if (shouldSkipInStructLayout(subDecl))
+    if (spvBuilder.shouldSkipInStructLayout(subDecl))
       continue;
 
-    // If subDecl is a variable with resource type, we already added a separate
-    // OpVariable for it in createStructOrStructArrayVarOfExplicitLayout().
+    // Resource-type variables are not struct members;
+    // SpirvBuilder::collectDeclsInField() leaves them out of the struct.
     const auto *varDecl = cast<VarDecl>(subDecl);
     if (isResourceType(varDecl->getType()))
       continue;
@@ -1791,7 +1691,7 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
       "$Globals");
 
   uint32_t index = 0;
-  for (const auto *decl : collectDeclsInDeclContext(context)) {
+  for (const auto *decl : spvBuilder.collectDeclsInDeclContext(context)) {
     if (const auto *varDecl = dyn_cast<VarDecl>(decl)) {
       if (const auto *attr = varDecl->getAttr<VKBindingAttr>()) {
         emitError("variable '%0' will be placed in $Globals so cannot have "
@@ -1801,9 +1701,8 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
         return;
       }
 
-      // If subDecl is a variable with resource type, we already added a
-      // separate OpVariable for it in
-      // createStructOrStructArrayVarOfExplicitLayout().
+      // Resource-type variables are not struct members;
+      // SpirvBuilder::collectDeclsInField() leaves them out of the struct.
       if (isResourceType(varDecl->getType()))
         continue;
 
@@ -1818,6 +1717,19 @@ void DeclResultIdMapper::createGlobalsCBuffer(const VarDecl *var) {
                               nullptr, nullptr, nullptr, /*isCounterVar*/ false,
                               /*isGlobalsCBuffer*/ true);
   }
+
+  // OpenCL.DebugInfo.100 cannot describe $Globals, because its composite would
+  // need forward references to its members.
+  if (!spirvOptions.debugInfoVulkan)
+    return;
+
+  // Register the hybrid or pre-lowered struct type:
+  const SpirvType *typeToRegister = globals->getResultType();
+  if (const auto *ptrType = dyn_cast<SpirvPointerType>(typeToRegister))
+    typeToRegister = ptrType->getPointeeType();
+  spvContext.registerStructDeclForSpirvType(typeToRegister, context);
+  createDebugGlobalVariable(globals, QualType(), var->getLocation(),
+                            "$Globals");
 }
 
 SpirvFunction *DeclResultIdMapper::getOrRegisterFn(const FunctionDecl *fn) {
