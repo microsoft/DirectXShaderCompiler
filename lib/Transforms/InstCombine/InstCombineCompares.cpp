@@ -1105,8 +1105,9 @@ Instruction *InstCombiner::FoldICmpCstShrCst(ICmpInst &I, Value *Op, Value *A,
 
   if (Shift > 0) {
     if (IsAShr && AP1 == AP2.ashr(Shift)) {
-      // Once the result is -1, every larger shift gives -1 too. The minimum
-      // signed value is the exception: only the largest shift gives -1.
+      // Once the result is -1, every larger shift below the bit width gives -1
+      // too. The minimum signed value first gives -1 at the largest such shift,
+      // so there an equality check is enough.
       if (AP1.isAllOnesValue() && !AP2.isSignBit())
         return getICmp(I.ICMP_UGE, A, ConstantInt::get(A->getType(), Shift));
       return getICmp(I.ICMP_EQ, A, ConstantInt::get(A->getType(), Shift));
