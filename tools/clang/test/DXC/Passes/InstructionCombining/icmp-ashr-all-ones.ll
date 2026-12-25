@@ -1,8 +1,8 @@
 ; RUN: opt < %s -instcombine -S | FileCheck %s
 
 ; (icmp eq (ashr C1, %V), -1) has more than one answer when C1 is negative and
-; not a power of two: -8 >> 3 is -1, and so is -8 >> 31. Check that InstCombine
-; does not fold it to a single shift amount.
+; not the minimum signed value: -8 >> 3 is -1, and so is -8 >> 31. Check that
+; InstCombine does not fold it to a single shift amount.
 
 target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:32-f64:64-n8:16:32:64"
 target triple = "dxil-ms-dx"
@@ -45,7 +45,7 @@ define i1 @ashr_sign_bit_eq_all_ones(i32 %V) {
   ret i1 %cmp
 }
 
-; Any other constant still has one answer.
+; -8 >> 2 is -2, and no other shift of -8 is.
 ; CHECK-LABEL: @ashr_eq_minus_two(
 ; CHECK-NEXT: %[[CMP:.*]] = icmp eq i32 %V, 2
 ; CHECK-NEXT: ret i1 %[[CMP]]
