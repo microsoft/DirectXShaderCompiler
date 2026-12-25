@@ -55,7 +55,8 @@ define i1 @ashr_eq_minus_two(i32 %V) {
   ret i1 %cmp
 }
 
-; The same code folds lshr, where only one shift amount can match.
+; The same code folds lshr, where only one shift amount can give a nonzero
+; result.
 ; CHECK-LABEL: @lshr_eq_one(
 ; CHECK-NEXT: %[[CMP:.*]] = icmp eq i32 %V, 3
 ; CHECK-NEXT: ret i1 %[[CMP]]
