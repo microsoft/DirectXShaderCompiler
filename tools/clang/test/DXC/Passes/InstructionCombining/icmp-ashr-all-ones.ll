@@ -54,3 +54,32 @@ define i1 @ashr_eq_minus_two(i32 %V) {
   %cmp = icmp eq i32 %shr, -2
   ret i1 %cmp
 }
+
+; The same code folds lshr, where only one shift amount can match.
+; CHECK-LABEL: @lshr_eq_one(
+; CHECK-NEXT: %[[CMP:.*]] = icmp eq i32 %V, 3
+; CHECK-NEXT: ret i1 %[[CMP]]
+define i1 @lshr_eq_one(i32 %V) {
+  %shr = lshr i32 8, %V
+  %cmp = icmp eq i32 %shr, 1
+  ret i1 %cmp
+}
+
+; A negative constant is a large unsigned one here, so -8 >> 29 is 7.
+; CHECK-LABEL: @lshr_negative_eq_seven(
+; CHECK-NEXT: %[[CMP:.*]] = icmp eq i32 %V, 29
+; CHECK-NEXT: ret i1 %[[CMP]]
+define i1 @lshr_negative_eq_seven(i32 %V) {
+  %shr = lshr i32 -8, %V
+  %cmp = icmp eq i32 %shr, 7
+  ret i1 %cmp
+}
+
+; No shift of -8 gives 5.
+; CHECK-LABEL: @lshr_no_match(
+; CHECK-NEXT: ret i1 false
+define i1 @lshr_no_match(i32 %V) {
+  %shr = lshr i32 -8, %V
+  %cmp = icmp eq i32 %shr, 5
+  ret i1 %cmp
+}
