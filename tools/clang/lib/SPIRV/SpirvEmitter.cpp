@@ -12322,6 +12322,20 @@ SpirvEmitter::processWaveQuadWideShuffle(const CallExpr *callExpr,
   }
 
   addDerivativeGroupExecutionMode();
+
+  const Expr *arg = callExpr->getArg(0);
+  if (isMxNMatrix(arg->getType())) {
+    // The quad instructions only accept scalars and vectors.
+    const auto actOnEachVec = [this, opcode, target, srcLoc](
+                                  uint32_t /*index*/, QualType inType,
+                                  QualType outType, SpirvInstruction *curRow) {
+      return spvBuilder.createGroupNonUniformOp(
+          opcode, outType, spv::Scope::Subgroup, {curRow, target}, srcLoc);
+    };
+    return processEachVectorInMatrix(arg, value, actOnEachVec, srcLoc,
+                                     callExpr->getSourceRange());
+  }
+
   return spvBuilder.createGroupNonUniformOp(
       opcode, retType, spv::Scope::Subgroup, {value, target}, srcLoc);
 }
