@@ -98,6 +98,10 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Fixed the optimizer folding `(C >> s) == -1` and `(C >> s) != -1`, with a
+  negative constant `C`, to a check for only the smallest shift that gives `-1`,
+  which was wrong for every larger valid shift
+  [#9232](https://github.com/microsoft/DirectXShaderCompiler/issues/9232).
 
 ### Upcoming Preview Release
 
