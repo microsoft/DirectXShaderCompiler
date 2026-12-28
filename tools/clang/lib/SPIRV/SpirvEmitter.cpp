@@ -11205,6 +11205,16 @@ SpirvEmitter::processIntrinsicCallExpr(const CallExpr *callExpr) {
     retVal = processIntrinsicPointerCast(callExpr, true);
     break;
   }
+  case hlsl::IntrinsicOp::IOP_fwidth:
+    // Only native half needs widening here. Keep the usual pixel shader
+    // path, which does not require derivative legalization, for other types.
+    if (getElementSpirvBitwidth(astContext, callExpr->getArg(0)->getType(),
+                                spirvOptions.enable16BitTypes) != 16) {
+      retVal = processIntrinsicUsingSpirvInst(callExpr, spv::Op::OpFwidth,
+                                              /*actPerRowForMatrices=*/true);
+      break;
+    }
+    LLVM_FALLTHROUGH;
   case hlsl::IntrinsicOp::IOP_ddx:
   case hlsl::IntrinsicOp::IOP_ddx_coarse:
   case hlsl::IntrinsicOp::IOP_ddx_fine:
@@ -11236,7 +11246,6 @@ SpirvEmitter::processIntrinsicCallExpr(const CallExpr *callExpr) {
     break;
   }
     INTRINSIC_SPIRV_OP_CASE(fmod, FRem, true);
-    INTRINSIC_SPIRV_OP_CASE(fwidth, Fwidth, true);
     INTRINSIC_SPIRV_OP_CASE(and, LogicalAnd, false);
     INTRINSIC_SPIRV_OP_CASE(or, LogicalOr, false);
     INTRINSIC_OP_CASE(round, RoundEven, true);
@@ -11351,6 +11360,9 @@ SpirvInstruction *SpirvEmitter::processDerivativeIntrinsic(
     SourceRange range) {
   QualType returnType = arg->getAstResultType();
   assert(isFloatOrVecOfFloatType(returnType));
+  // A 1x1 matrix is represented by its scalar element in SPIR-V.
+  if (is1x1Matrix(returnType))
+    returnType = hlsl::GetHLSLMatElementType(returnType);
 
   addDerivativeGroupExecutionMode();
   needsLegalization = true;
@@ -11384,6 +11396,9 @@ SpirvInstruction *SpirvEmitter::processDerivativeIntrinsic(
     break;
   case hlsl::IntrinsicOp::IOP_ddy_fine:
     opcode = spv::Op::OpDPdyFine;
+    break;
+  case hlsl::IntrinsicOp::IOP_fwidth:
+    opcode = spv::Op::OpFwidth;
     break;
   };
 

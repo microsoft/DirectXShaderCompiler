@@ -39,6 +39,8 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### SPIR-V
 
+- Fixed invalid SPIR-V generated for `fwidth` with native 16-bit floating-point
+  operands, including 1x1 matrices.
 - Fixed incorrect `msad4` results by shifting source bytes right instead of
   left when forming source windows.
 - Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
