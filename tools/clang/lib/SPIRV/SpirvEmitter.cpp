@@ -6577,6 +6577,7 @@ SpirvEmitter::processIntrinsicMemberCall(const CXXMemberCallExpr *expr,
   case IntrinsicOp::MOP_CandidateProceduralPrimitiveNonOpaque:
   case IntrinsicOp::MOP_CandidateTriangleBarycentrics:
   case IntrinsicOp::MOP_CandidateTriangleFrontFace:
+  case IntrinsicOp::MOP_CandidateTriangleObjectPositions:
   case IntrinsicOp::MOP_CandidateTriangleRayT:
   case IntrinsicOp::MOP_CandidateType:
   case IntrinsicOp::MOP_CandidateWorldToObject3x4:
@@ -6596,6 +6597,7 @@ SpirvEmitter::processIntrinsicMemberCall(const CXXMemberCallExpr *expr,
   case IntrinsicOp::MOP_CommittedStatus:
   case IntrinsicOp::MOP_CommittedTriangleBarycentrics:
   case IntrinsicOp::MOP_CommittedTriangleFrontFace:
+  case IntrinsicOp::MOP_CommittedTriangleObjectPositions:
   case IntrinsicOp::MOP_CommittedWorldToObject3x4:
   case IntrinsicOp::MOP_CommittedWorldToObject4x3:
   case IntrinsicOp::MOP_Proceed:
@@ -11063,6 +11065,10 @@ SpirvEmitter::processIntrinsicCallExpr(const CallExpr *callExpr) {
     retVal = processRayBuiltins(callExpr, hlslOpcode);
     break;
   }
+  case hlsl::IntrinsicOp::IOP_TriangleObjectPositions: {
+    retVal = processTriangleObjectPositions(callExpr);
+    break;
+  }
   case hlsl::IntrinsicOp::IOP_AcceptHitAndEndSearch:
   case hlsl::IntrinsicOp::IOP_IgnoreHit: {
 
@@ -15081,6 +15087,46 @@ SpirvInstruction *SpirvEmitter::processRayBuiltins(const CallExpr *callExpr,
   return retVal;
 }
 
+QualType SpirvEmitter::getTrianglePositionsArrayType() {
+  return astContext.getConstantArrayType(
+      astContext.getExtVectorType(astContext.FloatTy, 3), llvm::APInt(32, 3),
+      clang::ArrayType::Normal, 0);
+}
+
+SpirvInstruction *SpirvEmitter::convertTrianglePositionsToStruct(
+    SpirvInstruction *positions, QualType structType, SourceLocation loc,
+    SourceRange range) {
+  const QualType positionType =
+      astContext.getExtVectorType(astContext.FloatTy, 3);
+  llvm::SmallVector<SpirvInstruction *, 3> fields;
+  for (uint32_t i = 0; i < 3; ++i)
+    fields.push_back(spvBuilder.createCompositeExtract(positionType, positions,
+                                                       {i}, loc, range));
+  return spvBuilder.createCompositeConstruct(structType, fields, loc, range);
+}
+
+SpirvInstruction *
+SpirvEmitter::processTriangleObjectPositions(const CallExpr *callExpr) {
+  const auto loc = callExpr->getExprLoc();
+  const auto range = callExpr->getSourceRange();
+  const llvm::StringRef feature = "TriangleObjectPositions()";
+
+  if (!featureManager.requestTargetEnv(SPV_ENV_VULKAN_1_1_SPIRV_1_4, feature,
+                                       loc) ||
+      !featureManager.requestExtension(Extension::KHR_ray_tracing, feature,
+                                       loc))
+    return nullptr;
+
+  needsLegalization = true;
+
+  const QualType builtinType = getTrianglePositionsArrayType();
+  auto *var = declIdMapper.getBuiltinVar(
+      spv::BuiltIn::HitTriangleVertexPositionsKHR, builtinType, loc);
+  auto *positions = spvBuilder.createLoad(builtinType, var, loc, range);
+  return convertTrianglePositionsToStruct(positions, callExpr->getType(), loc,
+                                          range);
+}
+
 SpirvInstruction *SpirvEmitter::processReportHit(const CallExpr *callExpr) {
   if (callExpr->getNumArgs() != 3) {
     emitError("invalid number of arguments to ReportHit",
@@ -17162,6 +17208,7 @@ SpirvEmitter::processRayQueryIntrinsics(const CXXMemberCallExpr *expr,
 
   bool transposeMatrix = false;
   bool logicalNot = false;
+  bool trianglePositions = false;
 
   using namespace hlsl;
   switch (opcode) {
@@ -17221,6 +17268,11 @@ SpirvEmitter::processRayQueryIntrinsics(const CXXMemberCallExpr *expr,
   case IntrinsicOp::MOP_CandidateTriangleFrontFace:
     traceArgs.push_back(candidateIntersection);
     spvCode = spv::Op::OpRayQueryGetIntersectionFrontFaceKHR;
+    break;
+  case IntrinsicOp::MOP_CandidateTriangleObjectPositions:
+    traceArgs.push_back(candidateIntersection);
+    spvCode = spv::Op::OpRayQueryGetIntersectionTriangleVertexPositionsKHR;
+    trianglePositions = true;
     break;
   case IntrinsicOp::MOP_CandidateTriangleRayT:
     traceArgs.push_back(candidateIntersection);
@@ -17301,6 +17353,11 @@ SpirvEmitter::processRayQueryIntrinsics(const CXXMemberCallExpr *expr,
     spvCode = spv::Op::OpRayQueryGetIntersectionFrontFaceKHR;
     traceArgs.push_back(committedIntersection);
     break;
+  case IntrinsicOp::MOP_CommittedTriangleObjectPositions:
+    spvCode = spv::Op::OpRayQueryGetIntersectionTriangleVertexPositionsKHR;
+    traceArgs.push_back(committedIntersection);
+    trianglePositions = true;
+    break;
   case IntrinsicOp::MOP_CommittedWorldToObject3x4:
     spvCode = spv::Op::OpRayQueryGetIntersectionWorldToObjectKHR;
     traceArgs.push_back(committedIntersection);
@@ -17341,6 +17398,9 @@ SpirvEmitter::processRayQueryIntrinsics(const CXXMemberCallExpr *expr,
                                  templateDecl, astContext.FloatTy, 4, 3);
   }
 
+  if (trianglePositions)
+    exprType = getTrianglePositionsArrayType();
+
   const auto loc = expr->getExprLoc();
   const auto range = expr->getSourceRange();
   SpirvInstruction *retVal = spvBuilder.createRayQueryOpsKHR(
@@ -17355,6 +17415,10 @@ SpirvEmitter::processRayQueryIntrinsics(const CXXMemberCallExpr *expr,
     retVal = spvBuilder.createUnaryOp(spv::Op::OpLogicalNot, expr->getType(),
                                       retVal, loc, range);
   }
+
+  if (trianglePositions)
+    retVal =
+        convertTrianglePositionsToStruct(retVal, expr->getType(), loc, range);
 
   retVal->setRValue();
   return retVal;

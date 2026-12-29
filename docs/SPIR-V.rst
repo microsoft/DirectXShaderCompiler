@@ -340,6 +340,7 @@ Supported extensions
 * SPV_KHR_quad_control
 * SPV_KHR_untyped_pointers
 * SPV_EXT_descriptor_heap
+* SPV_KHR_ray_tracing_position_fetch
 
 Vulkan specific attributes
 --------------------------
@@ -3990,10 +3991,12 @@ Intrinsics
 ``WorldToObject3x4()``          ``WorldToObject{NV/KHR}``                  ✓             ✓          ✓
 ``WorldToObject4x3()``          ``WorldToObject{NV/KHR}``                  ✓             ✓          ✓
 ``HitKind()``                   ``HitKind{NV/KHR}``                        ✓             ✓          ✓
+``TriangleObjectPositions()``   ``HitTriangleVertexPositionsKHR``                        ✓          ✓
 ============================    ===============================    ====== ============ =========== ======= ======== ========
 
 | *There is no separate builtin for transposed matrices ObjectToWorld3x4 and WorldToObject3x4 in SPIR-V hence we internally transpose during translation*
 | *GeometryIndex() is only supported under SPV_KHR_ray_tracing extension.*
+| *TriangleObjectPositions() requires the SPV_KHR_ray_tracing and SPV_KHR_ray_tracing_position_fetch extensions. The HitObject variant is not supported yet.*
 
 | Following table provides mapping for other intrinsics along with supported shader stages.
 
@@ -4117,6 +4120,9 @@ RayQuery SPIR-V codegen is currently supported via SPV_KHR_ray_query extension
 SPIR-V specification for reference:
 https://github.com/KhronosGroup/SPIRV-Registry/blob/main/extensions/KHR/SPV_KHR_ray_query.asciidoc
 
+``CandidateTriangleObjectPositions`` and ``CommittedTriangleObjectPositions``
+also require the SPV_KHR_ray_tracing_position_fetch extension.
+
 Object Type
 ~~~~~~~~~~~
 RayQuery<RAY_FLAGS>
@@ -4168,6 +4174,8 @@ RayQuery Mapping to SPIR-V
 +---------------------------------------------------+-------------------------------------------------------------------------+
 |``.CandidateTriangleFrontFace``                    | ``OpRayQueryGetIntersectionFrontFaceKHR``                               |
 +---------------------------------------------------+-------------------------------------------------------------------------+
+|``.CandidateTriangleObjectPositions``              | ``OpRayQueryGetIntersectionTriangleVertexPositionsKHR``                 |
++---------------------------------------------------+-------------------------------------------------------------------------+
 |``.CommittedStatus``                               | ``OpRayQueryGetIntersectionTypeKHR``                                    |
 +---------------------------------------------------+-------------------------------------------------------------------------+
 |``.CommittedInstanceIndex``                        | ``OpRayQueryGetIntersectionInstanceIdKHR``                              |
@@ -4197,6 +4205,8 @@ RayQuery Mapping to SPIR-V
 |``.CommittedTriangleBarycentrics``                 | ``OpRayQueryGetIntersectionBarycentricsKHR``                            |
 +---------------------------------------------------+-------------------------------------------------------------------------+
 |``.CommittedTriangleFrontFace``                    | ``OpRayQueryGetIntersectionFrontFaceKHR``                               |
++---------------------------------------------------+-------------------------------------------------------------------------+
+|``.CommittedTriangleObjectPositions``              | ``OpRayQueryGetIntersectionTriangleVertexPositionsKHR``                 |
 +---------------------------------------------------+-------------------------------------------------------------------------+
 |``.CommitNonOpaqueTriangleHit``                    | ``OpRayQueryConfirmIntersectionKHR``                                    |
 +---------------------------------------------------+-------------------------------------------------------------------------+

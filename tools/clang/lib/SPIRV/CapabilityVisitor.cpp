@@ -425,6 +425,12 @@ bool CapabilityVisitor::visit(SpirvDecoration *decor) {
       addCapability(spv::Capability::FragmentShadingRateKHR);
       break;
     }
+    case spv::BuiltIn::HitTriangleVertexPositionsKHR: {
+      addExtension(Extension::KHR_ray_tracing_position_fetch,
+                   "TriangleObjectPositions()", loc);
+      addCapability(spv::Capability::RayTracingPositionFetchKHR);
+      break;
+    }
     default:
       break;
     }
@@ -588,6 +594,11 @@ bool CapabilityVisitor::visitInstruction(SpirvInstruction *instr) {
     }
     break;
   }
+  case spv::Op::OpRayQueryGetIntersectionTriangleVertexPositionsKHR:
+    addExtension(Extension::KHR_ray_tracing_position_fetch,
+                 "RayQuery triangle object positions", loc);
+    addCapability(spv::Capability::RayQueryPositionFetchKHR);
+    break;
   case spv::Op::OpRayQueryInitializeKHR: {
     auto rayQueryInst = dyn_cast<SpirvRayQueryOpKHR>(instr);
     if (rayQueryInst && rayQueryInst->hasCullFlags()) {
