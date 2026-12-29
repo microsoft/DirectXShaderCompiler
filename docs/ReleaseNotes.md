@@ -98,6 +98,11 @@ line upon naming the release. Refer to previous for appropriate section names.
   integer-to-float conversions were folded into integer additions even when the
   floating-point type lacked enough precision to represent the integer operands
   without rounding.
+- Numeric global and constant buffer variables whose type is written as a
+  template-id (for example `W<int>`, `vector<float, 4>`, or
+  `matrix<float, 2, 2>`) are now implicitly `const` like other numeric globals;
+  assigning to them is now a compile error instead of a compiler crash
+  [#8966](https://github.com/microsoft/DirectXShaderCompiler/issues/8966).
 
 ### Upcoming Preview Release
 

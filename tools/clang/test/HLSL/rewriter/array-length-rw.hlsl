@@ -1,4 +1,7 @@
 float4 planes[8];
+float4 plane_grid[2][3];
+typedef float4 PlaneRow[3];
+PlaneRow plane_rows[2];
 
 [RootSignature("CBV(b0, space=0, visibility=SHADER_VISIBILITY_ALL)")]
 float main() {

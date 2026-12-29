@@ -15836,7 +15836,10 @@ bool Sema::DiagnoseHLSLDecl(Declarator &D, DeclContext *DC, Expr *BitWidth,
   bool isConst = D.getDeclSpec().getTypeQualifiers() & DeclSpec::TQ::TQ_const;
   bool isVolatile =
       D.getDeclSpec().getTypeQualifiers() & DeclSpec::TQ::TQ_volatile;
-  bool isStatic = storage == DeclSpec::SCS::SCS_static;
+  // Qualified data member definitions are static even without a storage
+  // specifier; invalid definitions are diagnosed by ActOnVariableDeclarator.
+  bool isStatic = storage == DeclSpec::SCS::SCS_static ||
+                  (isField && D.getCXXScopeSpec().isSet());
   bool isExtern = storage == DeclSpec::SCS::SCS_extern;
 
   bool hasSignSpec =
