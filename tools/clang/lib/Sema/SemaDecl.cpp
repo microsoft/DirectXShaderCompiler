@@ -6481,7 +6481,8 @@ static QualType getHLSLImplicitConstType(ASTContext &Context, QualType T) {
     return Context.getConstantArrayType(
         getHLSLImplicitConstType(Context, AT->getElementType()), AT->getSize(),
         AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
-  if (const IncompleteArrayType *AT = dyn_cast<IncompleteArrayType>(T.getTypePtr()))
+  if (const IncompleteArrayType *AT =
+          dyn_cast<IncompleteArrayType>(T.getTypePtr()))
     return Context.getIncompleteArrayType(
         getHLSLImplicitConstType(Context, AT->getElementType()),
         AT->getSizeModifier(), AT->getIndexTypeCVRQualifiers());
