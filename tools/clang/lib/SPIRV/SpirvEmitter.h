@@ -911,6 +911,19 @@ private:
   /// Process builtins specific to raytracing.
   SpirvInstruction *processRayBuiltins(const CallExpr *, hlsl::IntrinsicOp op);
 
+  /// Process TriangleObjectPositions() hit shader intrinsic.
+  SpirvInstruction *processTriangleObjectPositions(const CallExpr *);
+
+  /// Returns float3[3], the type SPIR-V uses for triangle vertex positions.
+  QualType getTrianglePositionsArrayType();
+
+  /// Rebuilds a float3[3] of triangle vertex positions as the given HLSL struct
+  /// type, which has three float3 fields.
+  SpirvInstruction *
+  convertTrianglePositionsToStruct(SpirvInstruction *positions,
+                                   QualType structType, SourceLocation loc,
+                                   SourceRange range);
+
   /// Process raytracing intrinsics.
   SpirvInstruction *processReportHit(const CallExpr *);
   void processCallShader(const CallExpr *callExpr);

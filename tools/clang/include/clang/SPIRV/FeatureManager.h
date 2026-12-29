@@ -68,6 +68,7 @@ enum class Extension {
   KHR_quad_control,
   EXT_descriptor_heap,
   KHR_untyped_pointers,
+  KHR_ray_tracing_position_fetch,
   Unknown,
 };
 

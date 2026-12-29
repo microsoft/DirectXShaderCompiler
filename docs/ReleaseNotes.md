@@ -39,6 +39,10 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### SPIR-V
 
+- Added support for `TriangleObjectPositions()` hit shader intrinsic and the
+  `RayQuery` methods `CandidateTriangleObjectPositions()` and
+  `CommittedTriangleObjectPositions()` using
+  `SPV_KHR_ray_tracing_position_fetch`.
 - Fixed incorrect `msad4` results by shifting source bytes right instead of
   left when forming source windows.
 - Moved `SubpassInput` and `SubpassInputMS` into the `vk` namespace in HLSL
