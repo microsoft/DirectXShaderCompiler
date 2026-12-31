@@ -72,6 +72,7 @@ line upon naming the release. Refer to previous for appropriate section names.
   with `-fvk-invert-y`.
 - SPIR-V mesh shaders correctly convert boolean vector outputs to their unsigned
   integer storage.
+- Fixed invalid SPIR-V for `QuadReadLaneAt` and `QuadReadAcross*` on matrices.
 
 #### Bug Fixes
 
